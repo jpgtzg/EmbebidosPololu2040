@@ -28,6 +28,7 @@
 #define START_MAX_DIST_CM   15.0f
 #define START_MAX_HEAD_DEG  60.0f
 #define MAX_XTRACK_CM       25.0f
+#define REARM_MOVE_CM       20.0f   // tras terminar o parar, vuelve a esperar si lo mueven mas de esto o pierde la camara
 
 extern bool camera_get_pose(pose_t *out);
 
@@ -69,7 +70,7 @@ int main(void) {
            (double)WAYPOINTS[WP_FINAL_IDX].x_cm, (double)WAYPOINTS[WP_FINAL_IDX].y_cm);
 
     state_t st = ST_IDLE;
-    pose_t pose = {0};
+    pose_t pose = {0}, stop_pose = {0};
     bool have_pose = false;
     absolute_time_t last_pose_t = get_absolute_time();
     absolute_time_t next_print = make_timeout_time_ms(300);
@@ -88,7 +89,13 @@ int main(void) {
         bool stale = !have_pose || absolute_time_diff_us(last_pose_t, get_absolute_time()) > POSE_TIMEOUT_MS * 1000;
 
         if (a_edge && st == ST_RUNNING) {
-            st = ST_ABORT; motors_out(0, 0); yellow_led(false); printf("[PARO] boton A\n");
+            st = ST_ABORT; stop_pose = pose; motors_out(0, 0); yellow_led(false); printf("[PARO] boton A\n");
+        }
+
+        if ((st == ST_DONE || st == ST_ABORT) &&
+            (stale || hypotf(pose.x_cm - stop_pose.x_cm, pose.y_cm - stop_pose.y_cm) > REARM_MOVE_CM)) {
+            st = ST_IDLE;
+            printf("[LISTO] esperando un waypoint\n");
         }
 
         if (st == ST_IDLE) {
@@ -135,12 +142,12 @@ int main(void) {
                         printf("[P%d] OMITIDO\n", WAYPOINTS[k].id);
                 }
                 if (path.done) {
-                    motors_out(0, 0); st = ST_DONE; yellow_led(false);
+                    motors_out(0, 0); st = ST_DONE; stop_pose = pose; yellow_led(false);
                     printf("[FIN] ruta completa en %.1f s | pose final=(%.1f, %.1f, %.1f)\n",
                            (double)t_s, (double)pose.x_cm, (double)pose.y_cm, (double)pose.theta_deg);
                     printf("Waypoints alcanzados: %d de %d\n", path_wp_reached(&path), path.wp_n);
                 } else if (cmd.xtrack_cm > MAX_XTRACK_CM) {
-                    motors_out(0, 0); st = ST_ABORT; yellow_led(false);
+                    motors_out(0, 0); st = ST_ABORT; stop_pose = pose; yellow_led(false);
                     printf("[PARO] fuera de la ruta (%.1f cm)\n", (double)cmd.xtrack_cm);
                 } else {
                     motors_out(cmd.left, cmd.right);

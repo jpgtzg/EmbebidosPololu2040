@@ -187,8 +187,10 @@ void path_follow(path_t *P, const pose_t *pose, drive_cmd_t *out) {
     }
 
     // Inicio y final coinciden en P1: solo cuenta como llegada en los ultimos segmentos.
+    // Termina al quedar cerca del final o al rebasarlo, aunque pase un poco de lado.
     bool final_region = P->seg >= P->n - 4;
-    if (final_region && out->dist_end_cm < P->finish_cm) P->done = true;
+    bool past_end = P->seg == P->n - 2 && seg_t(P, P->seg, px, py) >= 1.0f;
+    if (final_region && (out->dist_end_cm < P->finish_cm || past_end)) P->done = true;
     if (P->done) { out->left = out->right = 0; out->err_deg = 0; out->speed = 0; return; }
 
     // Punto objetivo: LOOKAHEAD_CM adelante sobre la ruta.
