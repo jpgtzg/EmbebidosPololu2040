@@ -28,6 +28,7 @@ static can_pose_t       s_pose;
 static volatile uint8_t s_seq = 0;
 static uint32_t         s_udp_rx = 0, s_no_marker = 0;
 
+static char            s_last_bad[100];   // ultimo paquete sin el marcador buscado, para diagnostico
 static ip_addr_t       s_src;
 static volatile bool   s_have_src = false;
 
@@ -111,6 +112,8 @@ static void on_udp_packet(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         s_new_pose = true;
     } else {
         s_no_marker++;
+        const char *m = strstr(buf, "\"markers\"");
+        strncpy(s_last_bad, m ? m : buf, sizeof(s_last_bad) - 1);
     }
 }
 
@@ -167,6 +170,7 @@ int main(void) {
                    (unsigned)s_udp_rx, s_have_src ? ip4addr_ntoa(ip_2_ip4(&s_src)) : "-",
                    (unsigned)s_no_marker, (unsigned)sent, (unsigned)failed,
                    s_pose.x_cm, s_pose.y_cm, s_pose.theta_deg);
+            if (s_no_marker) printf("   ultimo sin marcador %d: %s\n", TRACK_MARKER_ID, s_last_bad);
             next_report = make_timeout_time_ms(1000);
         }
 
