@@ -7,10 +7,10 @@
 
 // Parametros de ajuste; se pueden sobreescribir con -D.
 #ifndef STRAIGHT_SPEED
-#define STRAIGHT_SPEED   2000    // velocidad en rectas, 0..6000
+#define STRAIGHT_SPEED   3000    // velocidad en rectas, 0..6000
 #endif
 #ifndef CURVE_SPEED
-#define CURVE_SPEED      1200    // velocidad en curvas
+#define CURVE_SPEED      1700    // velocidad en curvas
 #endif
 #ifndef KAPPA_REF
 #define KAPPA_REF        0.08f   // curvatura (1/cm) a partir de la cual se usa CURVE_SPEED
@@ -22,10 +22,10 @@
 #define ACCEL_STEP       250     // maximo aumento de velocidad por paso de control
 #endif
 #ifndef LOOKAHEAD_CM
-#define LOOKAHEAD_CM     7.0f
+#define LOOKAHEAD_CM     10.0f
 #endif
 #ifndef KP_TURN
-#define KP_TURN          22.0f   // diferencia de motores por grado de error de rumbo
+#define KP_TURN          20.0f  // diferencia de motores por grado de error de rumbo
 #endif
 #ifndef TURN_SLOW_DEG
 #define TURN_SLOW_DEG    50.0f   // con este error de rumbo la velocidad baja a la mitad
