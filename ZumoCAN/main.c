@@ -49,7 +49,10 @@ int main(void) {
     mcp2515_set_bitrate_500kbps_8mhz();
 
     if (!run_loopback_self_test()) {
-        printf("Self-test FAILED. Check wiring/crystal frequency before trusting the bus.\n");
+        printf("Self-test FAILED. Check wiring/crystal frequency before trusting the bus. Halting.\n");
+        while (true) {
+            sleep_ms(1000);
+        }
     } else {
         printf("Self-test PASSED. Switching to NORMAL mode.\n");
     }
@@ -58,25 +61,8 @@ int main(void) {
         printf("Could not enter NORMAL mode\n");
     }
 
-    uint32_t counter = 0;
-    absolute_time_t next_send = make_timeout_time_ms(1000);
-
+    // Receive-only: nothing is transmitted on the bus from here on.
     while (true) {
-        if (absolute_time_diff_us(get_absolute_time(), next_send) <= 0) {
-            can_frame_t frame = {
-                .id = 0x500,
-                .dlc = 2,
-                .data = { (uint8_t)(counter >> 8), (uint8_t)(counter & 0xFF) }
-            };
-            if (mcp2515_send_message(&frame)) {
-                printf("TX  ID=0x%03X  counter=%u\n", (unsigned)frame.id, (unsigned)counter);
-            } else {
-                printf("TX failed\n");
-            }
-            counter++;
-            next_send = make_timeout_time_ms(1000);
-        }
-
         if (mcp2515_message_available()) {
             can_frame_t rx;
             if (mcp2515_read_message(&rx)) {

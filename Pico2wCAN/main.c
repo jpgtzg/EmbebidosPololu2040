@@ -49,7 +49,10 @@ int main(void) {
     mcp2515_set_bitrate_500kbps_8mhz();
 
     if (!run_loopback_self_test()) {
-        printf("Self-test FAILED. Check wiring/crystal frequency before trusting the bus.\n");
+        printf("Self-test FAILED. Check wiring/crystal frequency before trusting the bus. Halting.\n");
+        while (true) {
+            sleep_ms(1000);
+        }
     } else {
         printf("Self-test PASSED. Switching to NORMAL mode.\n");
     }
