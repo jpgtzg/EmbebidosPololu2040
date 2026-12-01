@@ -6,17 +6,20 @@
 <title>AgroZumo — arco de gris</title>
 <style>
   :root {
-    --bg: #f3f2ee;
-    --panel: #fbfaf7;
-    --ink: #1d1d1b;
-    --muted: #6b6a64;
-    --line: #d9d7cf;
-    --accent: #1f5f8b;
+    --bg: #f4f4ef;
+    --panel: #ffffff;
+    --ink: #1c2116;
+    --muted: #63695c;
+    --line: #dcdfd4;
+    --green: #367c2b;      /* John Deere green */
+    --green-dark: #24561c;
+    --yellow: #ffde00;     /* John Deere yellow */
+    --accent: var(--green);
     --accent-ink: #ffffff;
-    --robot: #d4561c;
+    --robot: var(--yellow);
     --stop: #b3261e;
-    --ok: #2e7d32;
-    --warn: #b26a00;
+    --ok: #367c2b;
+    --warn: #c58a00;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); }
@@ -27,9 +30,14 @@
 
   header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+    padding: 10px 24px; background: var(--panel);
+    border-bottom: 4px solid var(--green); box-shadow: 0 4px 0 var(--yellow);
+    margin-bottom: 4px;
   }
-  header h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand img { height: 44px; width: auto; display: block; }
+  .brand .sep { width: 1px; height: 32px; background: var(--line); }
+  header h1 { margin: 0; font-size: 17px; font-weight: 700; color: var(--green-dark); letter-spacing: .01em; }
   header h1 span { color: var(--muted); font-weight: 400; }
   .link { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
@@ -39,7 +47,7 @@
 
   main {
     display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0;
-    max-width: 1120px; margin: 0 auto; min-height: calc(100vh - 53px);
+    max-width: 1120px; margin: 0 auto; min-height: calc(100vh - 72px);
   }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
 
@@ -51,7 +59,8 @@
   aside { display: flex; flex-direction: column; }
   section { padding: 18px 22px; border-bottom: 1px solid var(--line); }
   h2 {
-    margin: 0 0 12px; font-size: 11px; font-weight: 600; color: var(--muted);
+    margin: 0 0 12px; font-size: 11px; font-weight: 700; color: var(--green-dark);
+    border-left: 3px solid var(--yellow); padding-left: 8px;
     text-transform: uppercase; letter-spacing: .08em;
   }
 
@@ -75,7 +84,7 @@
   button:hover { border-color: #b9b6ab; }
   button:disabled { opacity: .5; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  button.primary:hover { background: #184d72; }
+  button.primary:hover { background: var(--green-dark); }
   button.stop {
     width: 100%; margin-top: 8px; background: var(--stop); border-color: var(--stop);
     color: #fff; font-weight: 600; letter-spacing: .02em;
@@ -90,7 +99,7 @@
     margin-right: 6px; border: 1px solid #00000033;
   }
   .bar { height: 4px; background: var(--line); margin-top: 12px; }
-  .bar div { height: 100%; width: 0; background: var(--robot); transition: width .3s; }
+  .bar div { height: 100%; width: 0; background: var(--green); transition: width .3s; }
 
   details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
   details .opts { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
@@ -108,7 +117,11 @@
 </head>
 <body>
 <header>
-  <h1>AgroZumo <span>/ arco de gris</span></h1>
+  <div class="brand">
+    <img src="/logo.png" alt="John Deere">
+    <span class="sep"></span>
+    <h1>AgroZumo <span>/ arco de gris</span></h1>
+  </div>
   <div class="link"><span class="dot" id="linkDot"></span><span id="linkText">Conectando…</span></div>
 </header>
 
@@ -124,11 +137,12 @@
       <rect width="300" height="300" fill="url(#gray)"/>
       <g id="bands" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width=".8" stroke-dasharray="2 3"></g>
       <g id="ticks" font-size="9" fill="#6b6a64"></g>
-      <path id="preview" fill="none" stroke="#1f5f8b" stroke-width="1.5" stroke-dasharray="4 4" opacity="0"/>
-      <path id="plan" fill="none" stroke="#1f5f8b" stroke-width="3" stroke-linecap="round"/>
-      <path id="done" fill="none" stroke="#d4561c" stroke-width="3.5" stroke-linecap="round"/>
+      <path id="preview" fill="none" stroke="#367c2b" stroke-width="1.5" stroke-dasharray="4 4" opacity="0"/>
+      <path id="plan" fill="none" stroke="#367c2b" stroke-width="3" stroke-linecap="round"/>
+      <path id="doneEdge" fill="none" stroke="#24561c" stroke-width="7" stroke-linecap="round"/>
+      <path id="done" fill="none" stroke="#ffde00" stroke-width="4" stroke-linecap="round"/>
       <g id="bot" visibility="hidden">
-        <circle r="7" fill="#d4561c" stroke="#fff" stroke-width="2"/>
+        <circle r="7.5" fill="#ffde00" stroke="#24561c" stroke-width="2.5"/>
       </g>
       <rect width="300" height="300" fill="none" stroke="#9c998f"/>
       <text x="4" y="294" font-size="9" fill="#6b6a64">esquina blanca</text>
@@ -262,7 +276,7 @@
       $('tg').textContent = r + ' cm';
       const g = plan(target);
       $('plan').setAttribute('d', arcPath(target, g.m, g.mx));
-      $('done').setAttribute('d', '');
+      $('done').setAttribute('d', ''); $('doneEdge').setAttribute('d', '');
       $('preview').setAttribute('opacity', '0');
       addLog(`Objetivo ${r} cm`);
     }
@@ -309,7 +323,7 @@
     if (s.state === 3) { a = Math.PI / 4 + sw; d = arcPath(target, Math.PI / 4, a); }
     else if (s.state === 4) { a = g.mx; d = arcPath(target, Math.PI / 4, a); }
     else if (s.state === 5 || s.state === 6) { a = g.mx - (sw - g.out); d = arcPath(target, Math.max(a, g.m), g.mx); }
-    $('done').setAttribute('d', d);
+    $('done').setAttribute('d', d); $('doneEdge').setAttribute('d', d);
     if (a !== null) {
       const p = P(g.rc, a);
       $('bot').setAttribute('transform', `translate(${p[0].toFixed(1)},${p[1].toFixed(1)})`);

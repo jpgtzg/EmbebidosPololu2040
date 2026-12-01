@@ -55,18 +55,21 @@ target_include_directories(LocalPositioning PRIVATE
         ${CMAKE_CURRENT_BINARY_DIR}
 )
 
-# Embed web/index.html as a byte array (web_page.h) so the page can be edited
-# as a normal HTML file. Re-runs whenever index.html changes.
-set(WEB_PAGE_SRC ${CMAKE_CURRENT_LIST_DIR}/web/index.html)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${WEB_PAGE_SRC})
-file(READ ${WEB_PAGE_SRC} WEB_PAGE_HEX HEX)
-string(LENGTH "${WEB_PAGE_HEX}" WEB_PAGE_HEX_LEN)
-math(EXPR WEB_PAGE_LEN "${WEB_PAGE_HEX_LEN} / 2")
-string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," WEB_PAGE_BYTES "${WEB_PAGE_HEX}")
+# Embed the web UI files (web/) as byte arrays in web_page.h so they can be
+# edited as normal files. CMake re-runs whenever one of them changes.
+function(embed_file SRC NAME OUT_VAR)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SRC})
+  file(READ ${SRC} HEX HEX)
+  string(LENGTH "${HEX}" HEX_LEN)
+  math(EXPR LEN "${HEX_LEN} / 2")
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," BYTES "${HEX}")
+  set(${OUT_VAR} "static const char ${NAME}[] = {${BYTES}};\n#define ${NAME}_LEN ${LEN}u\n" PARENT_SCOPE)
+endfunction()
+embed_file(${CMAKE_CURRENT_LIST_DIR}/web/index.html PAGE WEB_PAGE_C)
+embed_file(${CMAKE_CURRENT_LIST_DIR}/web/jd_logo.png LOGO WEB_LOGO_C)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/web_page.h
-        "// Generated from web/index.html by CMakeLists.txt. Do not edit.\n"
-        "static const char PAGE[] = {${WEB_PAGE_BYTES}};\n"
-        "#define PAGE_LEN ${WEB_PAGE_LEN}u\n")
+        "// Generated from web/ by CMakeLists.txt. Do not edit.\n"
+        "${WEB_PAGE_C}${WEB_LOGO_C}")
 
 # Add any user requested libraries
 target_link_libraries(LocalPositioning

@@ -9,7 +9,8 @@
 #define HTTP_PORT 80
 
 // ---- Page ------------------------------------------------------------------
-// web/index.html, embedded at build time by CMake as PAGE[] / PAGE_LEN.
+// web/index.html and web/jd_logo.png, embedded at build time by CMake as
+// PAGE[] / PAGE_LEN and LOGO[] / LOGO_LEN.
 #include "web_page.h"
 
 // ---- Zumo status (from CAN 0x311) -----------------------------------------
@@ -144,6 +145,8 @@ static char *route(const char *path, const char *query, size_t *len) {
   char body[200];
   if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)
     return make_response("text/html; charset=utf-8", PAGE, PAGE_LEN, len);
+  if (strcmp(path, "/logo.png") == 0)
+    return make_response("image/png", LOGO, LOGO_LEN, len);
 
   if (strcmp(path, "/cmd") == 0) {
     long c = query_param(query, "c", 0);
