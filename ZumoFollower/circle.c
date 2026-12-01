@@ -8,61 +8,56 @@
 #include <math.h>
 #include <stdio.h>
 
-// ---- Geometry (EncoderCount calibration) -----------------------------------
+// Geometry from the EncoderCount calibration
 #define COUNTS_PER_METER 8535.0f
 #define COUNTS_PER_90_DEG 631.0f
-// Effective wheel track from the in-place 90 deg turn: 4*631/(pi*8535).
 #define TRACK_M (4.0f * COUNTS_PER_90_DEG / (3.14159265f * COUNTS_PER_METER))
-// Distance from the wheel axle to the sensor row. TODO: measure on the robot.
-#define SENSOR_AHEAD_M 0.045f
+#define SENSOR_AHEAD_M 0.045f // axle to sensor row, TODO: measure
 
-// ---- Mission limits ---------------------------------------------------------
+// Mission limits
 #define R_TARGET_MIN_M 0.30f
 #define R_TARGET_MAX_M 1.30f
 #define START_R_DEFAULT_M 0.10f
-#define START_ANGLE_DEG 45.0f // the operator starts on the diagonal
-#define EDGE_MARGIN_M 0.06f   // keep the robot this far from the terrain edges
+#define START_ANGLE_DEG 45.0f // start on the diagonal
+#define EDGE_MARGIN_M 0.06f
 #define CAL_END_R_M 1.35f
 #define CAL_STEP_M 0.05f
 
-// ---- Control ---------------------------------------------------------------
+// Control
 #define TICK_MS 10
 #define STATUS_PERIOD_MS 200
 #define PRINT_PERIOD_MS 250
 #define SETTLE_MS 300
 #define V_SEEK 1500
 #define V_ARC 1400
-#define V_PIVOT 1800 // skid-steer pivots need more torque than driving straight
+#define V_PIVOT 1800 // pivots need more torque than straight driving
 #define V_PIVOT_SLOW 1300
 #define V_CAL 900
 #define V_SLOW 600
-// If the wheels barely move for STALL_MS, add BOOST_STEP to the speed
-// (up to BOOST_MAX). A pivot gives up after PIVOT_TIMEOUT_MS; any segment
-// gives up after STALL_ABORT_CHECKS stall checks in a row at full boost.
-#define STALL_MS 250
+#define STALL_MS 250 // stall check period
 #define STALL_MIN_M 0.002f
 #define BOOST_STEP 250
 #define BOOST_MAX 2500
 #define PIVOT_TIMEOUT_MS 8000
-#define STALL_ABORT_CHECKS 6
-#define ACCEL_STEP 120      // max speed change per tick
-#define KP_HEADING 3000.0f  // speed units per rad of heading error
-#define KP_PIVOT 20000.0f   // speed units per metre of pivot asymmetry
-#define KG_GRAY 0.20f       // metres of arc radius per metre of gray error
+#define STALL_ABORT_CHECKS 6 // stalled checks at full boost before aborting
+#define ACCEL_STEP 120
+#define KP_HEADING 3000.0f // speed per rad of heading error
+#define KP_PIVOT 20000.0f  // speed per metre of pivot asymmetry
+#define KG_GRAY 0.20f      // arc radius change per metre of gray error
 #define GRAY_CORR_MAX_M 0.10f
-#define GRAY_CORR_MAX_FRAC 0.08f // ...and at most this fraction of the radius
-#define R_FILTER_K 0.10f    // slow filter of the gray radius for the arc
+#define GRAY_CORR_MAX_FRAC 0.08f
+#define R_FILTER_K 0.10f
 #define GRAY_LOST_MS 300
 
 typedef struct {
-  int32_t l0, r0;   // encoder counts at segment start
-  float th_ref;     // reference heading change (rad)
-  float s_prev;     // centre distance at the previous tick (m)
+  int32_t l0, r0; // encoder counts at segment start
+  float th_ref;   // reference heading (rad)
+  float s_prev;   // centre distance at the previous tick (m)
   absolute_time_t start;
   absolute_time_t stall_check;
-  float travel_prev; // |left| + |right| distance at the last stall check
-  int32_t boost;     // extra speed added while the wheels are stalled
-  int stalled_at_max; // stall checks in a row with the boost already maxed
+  float travel_prev;
+  int32_t boost; // extra speed while stalled
+  int stalled_at_max;
 } segment_t;
 
 static circle_state_t st = CS_IDLE;
@@ -74,20 +69,19 @@ static gray_state_t g;
 static float r_filt = 0.0f;
 static absolute_time_t last_gray_ok;
 
-static float r_target = 0.6f;   // S3 radius to follow (m)
+static float r_target = 0.6f; // S3 radius to follow (m)
 static float start_r = START_R_DEFAULT_M;
-static float rc = 0.6f;         // axle-centre radius of the arc (m)
-static float sweep_out = 0.0f;  // rad
-static float sweep_back = 0.0f; // rad
-static float swept_done = 0.0f; // rad, finished arc segments
-static float swept_now = 0.0f;  // rad, current arc segment
+static float rc = 0.6f; // axle-centre radius of the arc (m)
+static float sweep_out = 0.0f;
+static float sweep_back = 0.0f;
+static float swept_done = 0.0f;
+static float swept_now = 0.0f;
 
 static segment_t seg;
 static int32_t cmd_left = 0, cmd_right = 0;
 static bool muted = false;
 static absolute_time_t finish_tone_until;
 
-// Calibration sweep
 static gray_cal_pt_t cal_tab[GRAY_TABLE_MAX];
 static int cal_n = 0;
 static float cal_bin_end = 0.0f;
@@ -102,7 +96,6 @@ static const char *names[] = {"IDLE", "SEEK",  "TURN",  "ARC_OUT",  "PIVOT",
 
 const char *circle_state_name(void) { return names[st]; }
 
-// ---- Helpers ---------------------------------------------------------------
 static int32_t clamp_i(int32_t v, int32_t lo, int32_t hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
@@ -133,9 +126,7 @@ static void seg_begin(void) {
   seg.stalled_at_max = 0;
 }
 
-// Raises seg.boost while the wheels are not turning (tracks stuck or
-// slipping). Returns false when the segment must be given up: stuck even at
-// full boost, or longer than timeout_ms (0 = no time limit).
+// Boosts speed while stalled; false = give up (stuck at full boost or timeout).
 static bool seg_watchdog(float sl, float sr, uint32_t timeout_ms) {
   if (time_reached(seg.stall_check)) {
     seg.stall_check = make_timeout_time_ms(STALL_MS);
@@ -150,7 +141,7 @@ static bool seg_watchdog(float sl, float sr, uint32_t timeout_ms) {
     } else {
       seg.stalled_at_max = 0;
       if (seg.boost > 0)
-        seg.boost -= BOOST_STEP / 2; // ease off once it moves again
+        seg.boost -= BOOST_STEP / 2;
     }
     seg.travel_prev = travel;
   }
@@ -175,7 +166,7 @@ static void seg_read(float *sl, float *sr) {
   *sr = (float)(r - seg.r0) / COUNTS_PER_METER;
 }
 
-// Stop, wait SETTLE_MS, then enter `next` with a fresh segment.
+// Stop, wait SETTLE_MS, then enter `next`.
 static void finish_segment(circle_state_t next) {
   halt();
   settling = true;
@@ -192,8 +183,7 @@ static void enter(circle_state_t s) {
 static float deg(float rad) { return rad * 57.2957795f; }
 static float rad(float d) { return d * 0.0174532925f; }
 
-// ---- Segment controllers ---------------------------------------------------
-// Straight line, heading held by the encoders. Returns true when `dist` done.
+// Straight line with encoder heading hold; true when `dist` is done.
 static bool step_straight(float dist, int32_t v) {
   float sl, sr;
   seg_read(&sl, &sr);
@@ -228,9 +218,7 @@ static bool step_pivot(float angle, int dir) {
     return false;
   }
   int32_t v = (remaining < rad(15.0f) ? V_PIVOT_SLOW : V_PIVOT) + seg.boost;
-  // Both wheels should travel equal and opposite; limit the correction so it
-  // never cancels the turn itself.
-  float c = KP_PIVOT * (sl + sr);
+  float c = KP_PIVOT * (sl + sr); // keep both wheels equal and opposite
   float c_max = 0.4f * (float)v;
   if (c > c_max)
     c = c_max;
