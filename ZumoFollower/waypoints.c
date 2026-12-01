@@ -2,26 +2,29 @@
 // Values are the camera readings in the capture screenshots, converted m -> cm.
 // theta: 0 = +x, 90 = +y.
 //
-// P2, P3, P6, P7, P10, P11 were captured with the Zumo facing +y (reading ~90..96)
-// although the route goes -y there; theta below is the reading minus 180.
-// TODO: re-capture these facing the real route direction, and average x per straight
-//       (P2/P3, P4/P5, P6/P7, P8/P9 should share the same x).
+// Recorded with WaypointRecorder: each point is the mean pose over ~1 s with the
+// robot placed on the waypoint. The previous table is in git history.
 #include "waypoints.h"
 
 const waypoint_t WAYPOINTS[WP_COUNT] = {
     // id    x        y        theta    kind
-    { 1,  -40.8f,  101.6f,   91.0f, WP_U_ENTRY   },  // START / FINAL: top-left, left straight (up)
-    { 2,  -18.2f,  100.7f,  -84.0f, WP_U_EXIT    },  // end of top U, going down
-    { 3,  -22.9f,   30.2f,  -86.0f, WP_U_ENTRY   },  // bottom U entry
-    { 4,   -5.6f,   30.5f,   92.0f, WP_U_EXIT    },  // bottom U exit, going up
-    { 5,   -7.6f,  100.9f,   95.0f, WP_U_ENTRY   },
-    { 6,    9.7f,  100.5f,  -90.0f, WP_U_EXIT    },
-    { 7,    5.9f,   30.4f,  -84.0f, WP_U_ENTRY   },
-    { 8,   25.6f,   31.1f,   90.0f, WP_U_EXIT    },
-    { 9,   22.1f,  100.5f,   95.0f, WP_U_ENTRY   },
-    {10,   39.1f,  100.6f,  -89.0f, WP_U_EXIT    },
-    {11,   36.9f,   11.4f,  -89.0f, WP_C90_ENTRY },  // bottom-right corner (-90 -> 180)
-    {12,   35.7f,    9.5f,  179.0f, WP_C90_EXIT  },
-    {13,  -23.0f,    7.9f,  178.0f, WP_C90_ENTRY },  // bottom-left corner (180 -> 90)
-    {14,  -39.6f,   12.1f,   90.0f, WP_C90_EXIT  },  // then up the left straight back to P1
+    { 1,   -37.5f,   100.9f,    95.5f, WP_U_ENTRY   },  // START / FINAL: top-left, left straight (up)
+    { 2,   -33.2f,   114.0f,     1.1f, WP_U_MID     },  // top U apex
+    { 3,   -21.9f,   109.7f,   -87.0f, WP_U_EXIT    },  // end of top U, going down
+    { 4,   -22.5f,    39.8f,   -86.3f, WP_U_ENTRY   },  // bottom U entry
+    { 5,   -19.8f,    28.0f,     0.2f, WP_U_MID     },  // bottom U apex
+    { 6,    -7.7f,    33.2f,    91.7f, WP_U_EXIT    },  // bottom U exit, going up
+    { 7,    -7.8f,   103.4f,    89.4f, WP_U_ENTRY   },
+    { 8,    -4.9f,   114.0f,     1.0f, WP_U_MID     },
+    { 9,     6.7f,   110.1f,   -89.6f, WP_U_EXIT    },
+    {10,     7.2f,    39.7f,   -88.5f, WP_U_ENTRY   },
+    {11,     9.9f,    27.7f,    -0.5f, WP_U_MID     },
+    {12,    22.3f,    34.2f,    91.9f, WP_U_EXIT    },
+    {13,    21.5f,   102.6f,    91.9f, WP_U_ENTRY   },
+    {14,    24.2f,   113.5f,     2.7f, WP_U_MID     },
+    {15,    38.3f,   110.0f,   -92.3f, WP_U_EXIT    },
+    {16,    36.9f,    22.3f,   -89.8f, WP_C90_ENTRY },  // bottom-right corner (-90 -> 180)
+    {17,    33.1f,     9.7f,  -178.9f, WP_C90_EXIT  },
+    {18,   -23.1f,    10.0f,   178.7f, WP_C90_ENTRY },  // bottom-left corner (180 -> 90)
+    {19,   -38.0f,    15.5f,    91.0f, WP_C90_EXIT  },  // then up the left straight back to P1
 };

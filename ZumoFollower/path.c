@@ -1,12 +1,12 @@
 #include "path.h"
 #include <math.h>
+#include <string.h>
 
 #define D2R 0.01745329252f
 #define R2D 57.2957795f
 
-#define ARC_SEG_MAX_CM 12.0f
-#define END_MIN_SPEED 500
-#define END_BRAKE_PER_CM 60.0f
+
+bool turn_use_exit_heading = true;
 
 static float wrap180(float a) {
   while (a > 180.0f)
@@ -88,30 +88,151 @@ static void add_turn(path_t *P, int ei, int xi) {
   mark(P, xi);
 }
 
+// Turn from entry E to exit X as a cubic Hermite curve that honors both
+// recorded headings (the old add_turn only used the entry heading). The tangent
+// length is the one that makes a cubic best approximate a circular arc of the
+// turn angle, so an exact U-turn or 90 degree corner comes out as a circle.
+// Interior points of the cubic Hermite curve from waypoint E to waypoint X.
+static void add_hermite_interior(path_t *P, const waypoint_t *E,
+                                 const waypoint_t *X) {
+  float cx = X->x_cm - E->x_cm, cy = X->y_cm - E->y_cm;
+  float chord = hypotf(cx, cy);
+  if (chord < 2.0f)
+    return;
+
+  float hx = cosf(E->theta_deg * D2R), hy = sinf(E->theta_deg * D2R);
+  float kx = cosf(X->theta_deg * D2R), ky = sinf(X->theta_deg * D2R);
+
+  // turn angle; near 180 degrees the side of the chord decides left or right
+  float turn = wrap180(X->theta_deg - E->theta_deg);
+  if (fabsf(turn) > 150.0f) {
+    float side = hx * cy - hy * cx;
+    turn = side >= 0.0f ? fabsf(turn) : -fabsf(turn);
+  }
+  float phi = fabsf(turn) * D2R;
+  float m = chord;
+  if (phi > 0.05f)
+    m = 2.0f * tanf(phi * 0.25f) / sinf(phi * 0.5f) * chord;
+
+  int steps = (int)ceilf(fmaxf(fabsf(turn), 10.0f) / ARC_STEP_DEG);
+  for (int k = 1; k < steps; k++) {
+    float t = (float)k / (float)steps;
+    float t2 = t * t, t3 = t2 * t;
+    float h00 = 2.0f * t3 - 3.0f * t2 + 1.0f;
+    float h10 = t3 - 2.0f * t2 + t;
+    float h01 = -2.0f * t3 + 3.0f * t2;
+    float h11 = t3 - t2;
+    add(P, h00 * E->x_cm + h10 * m * hx + h01 * X->x_cm + h11 * m * kx,
+        h00 * E->y_cm + h10 * m * hy + h01 * X->y_cm + h11 * m * ky);
+  }
+}
+
+// Turn from entry E to exit X (cubic Hermite honoring both recorded headings).
+// The tangent length is the one that makes a cubic best approximate a circular
+// arc of the turn angle, so an exact U-turn or corner comes out as a circle.
+static void add_turn_hermite(path_t *P, int ei, int xi) {
+  add(P, WAYPOINTS[ei].x_cm, WAYPOINTS[ei].y_cm);
+  mark(P, ei);
+  add_hermite_interior(P, &WAYPOINTS[ei], &WAYPOINTS[xi]);
+  add(P, WAYPOINTS[xi].x_cm, WAYPOINTS[xi].y_cm);
+  mark(P, xi);
+}
+
+// U-turn recorded with a middle point (entry, apex, exit): two Hermite pieces
+// that meet at the apex with its recorded heading.
+static void add_turn_via(path_t *P, int ei, int mi, int xi) {
+  add(P, WAYPOINTS[ei].x_cm, WAYPOINTS[ei].y_cm);
+  mark(P, ei);
+  add_hermite_interior(P, &WAYPOINTS[ei], &WAYPOINTS[mi]);
+  add(P, WAYPOINTS[mi].x_cm, WAYPOINTS[mi].y_cm);
+  mark(P, mi);
+  add_hermite_interior(P, &WAYPOINTS[mi], &WAYPOINTS[xi]);
+  add(P, WAYPOINTS[xi].x_cm, WAYPOINTS[xi].y_cm);
+  mark(P, xi);
+}
+
+// 90 degree corner: instead of a curve through the recorded exit point, round
+// the intersection V of the entry and exit heading lines with a fillet arc of
+// radius C90_RADIUS_CM. The arc starts C90_RADIUS_CM*tan(turn/2) before V, so the
+// robot starts turning before it reaches the corner. The exit waypoint is
+// marked at the end of the arc.
+static void add_corner_fillet(path_t *P, int ei, int xi) {
+  const waypoint_t *E = &WAYPOINTS[ei], *X = &WAYPOINTS[xi];
+  float hx = cosf(E->theta_deg * D2R), hy = sinf(E->theta_deg * D2R);
+  float kx = cosf(X->theta_deg * D2R), ky = sinf(X->theta_deg * D2R);
+  float cross = hx * ky - hy * kx;
+  float dx = X->x_cm - E->x_cm, dy = X->y_cm - E->y_cm;
+  float s = fabsf(cross) > 0.2f ? (dx * ky - dy * kx) / cross : -1.0f;
+  float turn = wrap180(X->theta_deg - E->theta_deg);
+
+  if (s < 1.0f || fabsf(turn) < 20.0f || fabsf(turn) > 160.0f) {
+    add_turn_hermite(P, ei, xi);
+    return;
+  }
+
+  float vx = E->x_cm + s * hx, vy = E->y_cm + s * hy;
+  float half = 0.5f * fabsf(turn) * D2R;
+  float r = C90_RADIUS_CM;
+  float lead = r * tanf(half);
+  if (lead > s - 0.5f) {
+    lead = s - 0.5f;
+    r = lead / tanf(half);
+  }
+
+  float t1x = vx - lead * hx, t1y = vy - lead * hy;
+  float t2x = vx + lead * kx, t2y = vy + lead * ky;
+  float nx = turn > 0.0f ? -hy : hy;
+  float ny = turn > 0.0f ? hx : -hx;
+  float ox = t1x + r * nx, oy = t1y + r * ny;
+  float a0 = atan2f(t1y - oy, t1x - ox) * R2D;
+
+  add(P, E->x_cm, E->y_cm);
+  mark(P, ei);
+  add(P, t1x, t1y);
+  add_arc(P, ox, oy, r, a0, turn);
+  add(P, t2x, t2y);
+  mark(P, xi);
+}
+
+static void densify(path_t *P) {
+  static pt_t coarse[PATH_MAX_POINTS];
+  static int dense_of[PATH_MAX_POINTS];
+  int cn = P->n;
+  memcpy(coarse, P->p, (size_t)cn * sizeof(pt_t));
+  P->n = 0;
+  for (int i = 0; i < cn; i++) {
+    dense_of[i] = P->n;
+    add(P, coarse[i].x, coarse[i].y);
+    if (i + 1 < cn) {
+      float dx = coarse[i + 1].x - coarse[i].x;
+      float dy = coarse[i + 1].y - coarse[i].y;
+      int steps = (int)ceilf(hypotf(dx, dy) / TRAJ_STEP_CM);
+      for (int k = 1; k < steps; k++) {
+        float f = (float)k / (float)steps;
+        add(P, coarse[i].x + dx * f, coarse[i].y + dy * f);
+      }
+    }
+  }
+  for (int k = 0; k < WP_COUNT; k++)
+    if (P->wp_vertex[k] >= 0)
+      P->wp_vertex[k] = dense_of[P->wp_vertex[k]];
+}
+
 static void finalize(path_t *P, float finish_cm) {
-  P->seg = 0;
+  densify(P);
+
+  P->idx = 0;
   P->done = false;
   P->finish_cm = finish_cm;
-  P->v_cmd = CURVE_SPEED * 0.5f;
+  P->v_cmd = START_SPEED;
+  P->v_max = STRAIGHT_SPEED;
+  P->pid_i = 0.0f;
+  P->last_k = 0.0f;
 
-  static float vk[PATH_MAX_POINTS];
-  for (int j = 0; j < PATH_MAX_POINTS; j++)
-    vk[j] = 0.0f;
-  for (int j = 1; j < P->n - 1; j++) {
-    float ax = P->p[j].x - P->p[j - 1].x, ay = P->p[j].y - P->p[j - 1].y;
-    float bx = P->p[j + 1].x - P->p[j].x, by = P->p[j + 1].y - P->p[j].y;
-    float la = hypotf(ax, ay), lb = hypotf(bx, by);
-    if (la < 1e-3f || lb < 1e-3f)
-      continue;
-    float da = wrap180((atan2f(by, bx) - atan2f(ay, ax)) * R2D);
-    vk[j] = da * D2R / (la < lb ? la : lb);
-  }
-  for (int s = 0; s < PATH_MAX_POINTS; s++)
-    P->seg_kappa[s] = 0.0f;
-  for (int s = 0; s < P->n - 1; s++) {
-    float len = hypotf(P->p[s + 1].x - P->p[s].x, P->p[s + 1].y - P->p[s].y);
-    P->seg_kappa[s] = len > ARC_SEG_MAX_CM ? 0.0f : 0.5f * (vk[s] + vk[s + 1]);
-  }
+  for (int i = 0; i + 1 < P->n; i++)
+    P->hdg[i] =
+        atan2f(P->p[i + 1].y - P->p[i].y, P->p[i + 1].x - P->p[i].x) * R2D;
+  P->hdg[P->n - 1] = P->n > 1 ? P->hdg[P->n - 2] : 0.0f;
 }
 
 void path_build(path_t *P) { path_build_from(P, WP_START_IDX); }
@@ -121,12 +242,24 @@ void path_build_from(path_t *P, int from) {
   int i = from;
   while (i < WP_COUNT) {
     const waypoint_t *w = &WAYPOINTS[i];
+    if (i + 2 < WP_COUNT && w->kind == WP_U_ENTRY &&
+        WAYPOINTS[i + 1].kind == WP_U_MID &&
+        WAYPOINTS[i + 2].kind == WP_U_EXIT) {
+      add_turn_via(P, i, i + 1, i + 2);
+      i += 3;
+      continue;
+    }
     if (i + 1 < WP_COUNT) {
       const waypoint_t *nx = &WAYPOINTS[i + 1];
       bool u = w->kind == WP_U_ENTRY && nx->kind == WP_U_EXIT;
       bool c90 = w->kind == WP_C90_ENTRY && nx->kind == WP_C90_EXIT;
       if (u || c90) {
-        add_turn(P, i, i + 1);
+        if (turn_use_exit_heading && c90)
+          add_corner_fillet(P, i, i + 1);
+        else if (turn_use_exit_heading)
+          add_turn_hermite(P, i, i + 1);
+        else
+          add_turn(P, i, i + 1);
         i += 2;
         continue;
       }
@@ -170,8 +303,7 @@ int path_nearest_wp(const pose_t *pose, float *dist_cm) {
 float path_start_heading_error(const path_t *P, const pose_t *pose) {
   if (P->n < 2)
     return 0.0f;
-  float b = atan2f(P->p[1].y - P->p[0].y, P->p[1].x - P->p[0].x) * R2D;
-  return wrap180(b - pose->theta_deg);
+  return wrap180(P->hdg[0] - pose->theta_deg);
 }
 
 static int32_t clamp_speed(float v) {
@@ -190,22 +322,41 @@ static float seg_t(const path_t *P, int s, float px, float py) {
   return ((px - ax) * dx + (py - ay) * dy) / len2;
 }
 
-void path_follow(path_t *P, const pose_t *pose, drive_cmd_t *out) {
+void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
+                 drive_cmd_t *out) {
+  // The pose is POSE_LATENCY_MS old: advance it with the last command.
+  float lat = POSE_LATENCY_MS / 1000.0f;
+  float v_cm_s = P->v_cmd * CM_S_PER_UNIT;
+  float omega_deg_s = 2.0f * P->last_k * CM_S_PER_UNIT / TRACK_CM * R2D;
+  pose_t pred = *raw_pose;
+  pred.theta_deg = wrap180(raw_pose->theta_deg + omega_deg_s * lat * 0.5f);
+  pred.x_cm += v_cm_s * lat * cosf(pred.theta_deg * D2R);
+  pred.y_cm += v_cm_s * lat * sinf(pred.theta_deg * D2R);
+  pred.theta_deg = wrap180(raw_pose->theta_deg + omega_deg_s * lat);
+  const pose_t *pose = &pred;
+
   float px = pose->x_cm, py = pose->y_cm;
   const pt_t *end = &P->p[P->n - 1];
   out->dist_end_cm = hypotf(end->x - px, end->y - py);
 
-  while (P->seg < P->n - 2 && seg_t(P, P->seg, px, py) >= 1.0f)
-    P->seg++;
+  while (P->idx < P->n - 2 && seg_t(P, P->idx, px, py) >= 1.0f)
+    P->idx++;
 
-  float t = seg_t(P, P->seg, px, py);
+  float t = seg_t(P, P->idx, px, py);
   if (t < 0.0f)
     t = 0.0f;
   if (t > 1.0f)
     t = 1.0f;
-  pt_t cur = {P->p[P->seg].x + t * (P->p[P->seg + 1].x - P->p[P->seg].x),
-              P->p[P->seg].y + t * (P->p[P->seg + 1].y - P->p[P->seg].y)};
-  out->xtrack_cm = hypotf(px - cur.x, py - cur.y);
+  const pt_t *a = &P->p[P->idx], *b = &P->p[P->idx + 1];
+  pt_t cur = {a->x + t * (b->x - a->x), a->y + t * (b->y - a->y)};
+
+  // signed cross-track error: positive when the robot is left of the line
+  float tx = cosf(P->hdg[P->idx] * D2R), ty = sinf(P->hdg[P->idx] * D2R);
+  float side = tx * (py - a->y) - ty * (px - a->x);
+  float e_ct = copysignf(hypotf(px - cur.x, py - cur.y), side);
+  out->xtrack_cm = fabsf(e_ct);
+  out->xtrack_signed_cm = e_ct;
+
   out->wp_new_reached = 0;
   out->wp_new_missed = 0;
   while (P->wp_next < P->wp_n) {
@@ -214,81 +365,80 @@ void path_follow(path_t *P, const pose_t *pose, drive_cmd_t *out) {
     if (d <= WP_REACH_CM) {
       P->wp_state[k] = 1;
       P->wp_dist[k] = d;
-      out->wp_new_reached |= (uint16_t)(1u << k);
-    } else if (P->seg > P->wp_vertex[k]) {
+      out->wp_new_reached |= (uint32_t)(1u << k);
+    } else if (P->idx > P->wp_vertex[k]) {
       P->wp_state[k] = -1;
-      out->wp_new_missed |= (uint16_t)(1u << k);
+      out->wp_new_missed |= (uint32_t)(1u << k);
     } else {
       break;
     }
     P->wp_next++;
   }
 
-  bool final_region = P->seg >= P->n - 4;
-  bool past_end = P->seg == P->n - 2 && seg_t(P, P->seg, px, py) >= 1.0f;
+  bool final_region = P->idx >= P->n - FINAL_REGION_PTS;
+  bool past_end = P->idx == P->n - 2 && seg_t(P, P->idx, px, py) >= 1.0f;
   if (final_region && (out->dist_end_cm < P->finish_cm || past_end))
     P->done = true;
   if (P->done) {
     out->left = out->right = 0;
     out->err_deg = 0;
     out->speed = 0;
+    out->pid_p = out->pid_i = out->pid_d = 0;
     return;
   }
 
-  float rem = LOOKAHEAD_CM;
-  pt_t target = cur, c = cur;
-  int tseg = P->seg;
-  for (int s = P->seg; s < P->n - 1; s++) {
-    tseg = s;
-    pt_t b = P->p[s + 1];
-    float d = hypotf(b.x - c.x, b.y - c.y);
-    if (d >= rem && d > 1e-6f) {
-      target.x = c.x + (b.x - c.x) * rem / d;
-      target.y = c.y + (b.y - c.y) * rem / d;
-      break;
-    }
-    rem -= d;
-    c = b;
-    target = b;
-  }
+  // heading reference: tangent of the trajectory a short distance ahead
+  int ti = P->idx + LOOKAHEAD_PTS;
+  if (ti > P->n - 2)
+    ti = P->n - 2;
+  float e_h = wrap180(P->hdg[ti] - pose->theta_deg);
 
-  float kmax = 0.0f, walked = 0.0f;
-  pt_t w = cur;
-  for (int s = P->seg; s < P->n - 1 && walked < BRAKE_DIST_CM; s++) {
-    float k = fabsf(P->seg_kappa[s]);
-    if (k > kmax)
-      kmax = k;
-    walked += hypotf(P->p[s + 1].x - w.x, P->p[s + 1].y - w.y);
-    w = P->p[s + 1];
-  }
-  float f = 1.0f - kmax / KAPPA_REF;
-  if (f < 0.0f)
-    f = 0.0f;
-  if (f > 1.0f)
-    f = 1.0f;
-  float v = CURVE_SPEED + (STRAIGHT_SPEED - CURVE_SPEED) * f;
+  float v = P->v_max;
 
-  float bearing = atan2f(target.y - py, target.x - px) * R2D;
-  float e = wrap180(bearing - pose->theta_deg);
-  float ae = fabsf(e);
+  float ae = fabsf(e_h);
   if (ae > TURN_SLOW_DEG)
     ae = TURN_SLOW_DEG;
   v *= 1.0f - 0.5f * ae / TURN_SLOW_DEG;
 
-  if (final_region) {
-    float vend = END_MIN_SPEED + END_BRAKE_PER_CM * out->dist_end_cm;
-    if (v > vend)
-      v = vend;
-  }
   if (v > P->v_cmd + ACCEL_STEP)
     v = P->v_cmd + ACCEL_STEP;
   P->v_cmd = v;
 
-  float ff = FF_GAIN * P->seg_kappa[tseg] * TRACK_CM * v * 0.5f;
-  float k = KP_TURN * e + ff;
+  // PID on the cross-track error
+  float dt = dt_s;
+  if (dt < 0.005f)
+    dt = 0.005f;
+  if (dt > 0.2f)
+    dt = 0.2f;
+
+  // D term: lateral velocity from the heading relative to the line, which is
+  // smoother and has no lag compared to differentiating the position.
+  float e_line = wrap180(pose->theta_deg - P->hdg[P->idx]);
+  float lateral_vel = sinf(e_line * D2R) * v * CM_S_PER_UNIT;
+
+  // I term: only integrates on straights near the line; decays in curves
+  bool straight = fabsf(wrap180(P->hdg[ti] - P->hdg[P->idx])) < PID_I_STRAIGHT_DEG;
+  if (straight && v > 1.0f && fabsf(e_ct) < PID_I_ACTIVE_CM) {
+    P->pid_i += e_ct * dt;
+    float imax = PID_I_TERM_MAX / KI_CT;
+    if (P->pid_i > imax)
+      P->pid_i = imax;
+    if (P->pid_i < -imax)
+      P->pid_i = -imax;
+  } else if (!straight) {
+    P->pid_i -= P->pid_i * dt / PID_I_DECAY_S;
+  }
+
+  out->pid_p = KP_CT * e_ct;
+  out->pid_i = KI_CT * P->pid_i;
+  out->pid_d = KD_CT * lateral_vel;
+
+  // k > 0 turns left; a robot left of the line (e_ct > 0) must turn right
+  float k = KH_HEAD * e_h - (out->pid_p + out->pid_i + out->pid_d);
+  P->last_k = k;
   out->left = clamp_speed(v - k);
   out->right = clamp_speed(v + k);
-  out->err_deg = e;
+  out->err_deg = e_h;
   out->speed = v;
 }
 
