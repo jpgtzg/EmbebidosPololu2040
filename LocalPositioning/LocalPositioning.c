@@ -17,9 +17,6 @@
 #define MAX_TOKENS 128
 #define ROBOT_MARKER 13
 
-// CAN frame layout (little-endian, standard 11-bit IDs, 500 kbps):
-//   CAN_ID_POSE: [0]=seq [1]=flags [2..3]=x mm [4..5]=y mm [6..7]=angle 0.1 deg
-//   CAN_ID_TIME: [0]=seq [1..4]=epoch ms (low 32 bits) [5..7]=unused
 #define CAN_ID_POSE 0x300
 #define CAN_ID_TIME 0x301
 #define FLAG_BOARD_DETECTED 0x01
@@ -126,41 +123,41 @@ static void send_packet_over_can(const vision_packet_t *p) {
 }
 
 static bool run_loopback_self_test(void) {
-    printf("Running MCP2515 loopback self-test...\n");
-    if (!mcp2515_set_mode(MCP2515_MODE_LOOPBACK)) {
-        printf("Could not enter LOOPBACK mode\n");
-        return false;
-    }
+  printf("Running MCP2515 loopback self-test...\n");
+  if (!mcp2515_set_mode(MCP2515_MODE_LOOPBACK)) {
+    printf("Could not enter LOOPBACK mode\n");
+    return false;
+  }
 
-    can_frame_t tx_frame = {
-        .id = 0x123,
-        .dlc = 4,
-        .data = {0xDE, 0xAD, 0xBE, 0xEF}
-    };
+  can_frame_t tx_frame = {
+      .id = 0x123, .dlc = 4, .data = {0xDE, 0xAD, 0xBE, 0xEF}};
 
-    if (!mcp2515_send_message(&tx_frame)) {
-        printf("Loopback TX failed\n");
-        return false;
-    }
+  if (!mcp2515_send_message(&tx_frame)) {
+    printf("Loopback TX failed\n");
+    return false;
+  }
 
-    sleep_ms(50);
+  sleep_ms(50);
 
-    can_frame_t rx_frame;
-    if (!mcp2515_read_message(&rx_frame)) {
-        printf("Loopback RX failed: no message received\n");
-        return false;
-    }
+  can_frame_t rx_frame;
+  if (!mcp2515_read_message(&rx_frame)) {
+    printf("Loopback RX failed: no message received\n");
+    return false;
+  }
 
-    bool ok = (rx_frame.id == tx_frame.id) && (rx_frame.dlc == tx_frame.dlc);
-    for (int i = 0; i < rx_frame.dlc && ok; i++) {
-        if (rx_frame.data[i] != tx_frame.data[i]) ok = false;
-    }
+  bool ok = (rx_frame.id == tx_frame.id) && (rx_frame.dlc == tx_frame.dlc);
+  for (int i = 0; i < rx_frame.dlc && ok; i++) {
+    if (rx_frame.data[i] != tx_frame.data[i])
+      ok = false;
+  }
 
-    printf("Loopback result: ID=0x%03X DLC=%d Data=", (unsigned)rx_frame.id, rx_frame.dlc);
-    for (int i = 0; i < rx_frame.dlc; i++) printf("%02X ", rx_frame.data[i]);
-    printf("-> %s\n", ok ? "PASS" : "FAIL");
+  printf("Loopback result: ID=0x%03X DLC=%d Data=", (unsigned)rx_frame.id,
+         rx_frame.dlc);
+  for (int i = 0; i < rx_frame.dlc; i++)
+    printf("%02X ", rx_frame.data[i]);
+  printf("-> %s\n", ok ? "PASS" : "FAIL");
 
-    return ok;
+  return ok;
 }
 
 int main(void) {
