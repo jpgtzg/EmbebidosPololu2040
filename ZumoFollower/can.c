@@ -1,6 +1,7 @@
 // CAN bus bring-up and frame reception (MCP2515).
 
 #include "can.h"
+#include "circle.h"
 #include "mcp2515.h"
 #include "pico/stdlib.h"
 #include "pose.h"
@@ -64,11 +65,16 @@ bool can_setup(void) {
   return ok;
 }
 
-void can_poll(void) {
+bool can_poll(void) {
+  bool gray_cmd = false;
   while (mcp2515_message_available()) {
     can_frame_t rx;
     if (!mcp2515_read_message(&rx))
       break;
-    pose_handle_frame(&rx);
+    if (circle_handle_frame(&rx))
+      gray_cmd = true;
+    else
+      pose_handle_frame(&rx);
   }
+  return gray_cmd;
 }

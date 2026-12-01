@@ -1,4 +1,5 @@
 #include "modes.h"
+#include "circle.h"
 #include "motors.h"
 #include "path.h"
 #include "pico/stdlib.h"
@@ -136,6 +137,8 @@ const char *modes_name(follower_mode_t m) {
     return "DRIVE_50CM";
   case MODE_WAYPOINTS:
     return "WAYPOINTS";
+  case MODE_GRAY_CIRCLE:
+    return "GRAY_CIRCLE";
   }
   return "?";
 }
@@ -168,10 +171,15 @@ void modes_step(follower_mode_t m, bool fresh, const pose_t *pose) {
   case MODE_WAYPOINTS:
     mode_waypoints_step(fresh, pose);
     break;
+  case MODE_GRAY_CIRCLE:
+    circle_step();
+    break;
   }
 }
 
 void modes_print_status(follower_mode_t m) {
+  if (m == MODE_GRAY_CIRCLE) // circle_step prints its own status
+    return;
   if (m != MODE_IDLE && run_st != RUN_RUNNING) {
     static const char *names[] = {"IDLE", "RUN", "DONE", "ABORT"};
     printf("%s %s%s\n", names[run_st], run_st == RUN_IDLE ? "| " : "",

@@ -35,7 +35,7 @@ pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(LocalPositioning LocalPositioning.c vision_parcer.c mcp2515.c)
+add_executable(LocalPositioning LocalPositioning.c vision_parcer.c mcp2515.c web_ui.c)
 
 pico_set_program_name(LocalPositioning "LocalPositioning")
 pico_set_program_version(LocalPositioning "0.1")

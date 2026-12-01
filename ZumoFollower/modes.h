@@ -8,6 +8,7 @@ typedef enum {
   MODE_IDLE,
   MODE_DRIVE_50CM,
   MODE_WAYPOINTS,
+  MODE_GRAY_CIRCLE, // commanded from the web UI, no camera needed
 } follower_mode_t;
 
 const char *modes_name(follower_mode_t m);

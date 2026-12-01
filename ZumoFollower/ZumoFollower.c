@@ -1,4 +1,5 @@
 #include "can.h"
+#include "circle.h"
 #include "modes.h"
 #include "motors.h"
 #include "pico/stdlib.h"
@@ -22,6 +23,7 @@ int main(void) {
 
   motors_init();
   motors_set_speeds(0, 0);
+  circle_init(); // reflectance sensors, buzzer and encoders
 
   printf("\n--- ZumoFollower ---\n");
 
@@ -40,10 +42,21 @@ int main(void) {
   int active_mode = -1;
 
   while (true) {
-    can_poll();
+    // A command from the web UI switches to the gray-circle mode; the command
+    // itself (start/stop/calibrate) was already applied inside can_poll().
+    if (can_poll())
+      mode = MODE_GRAY_CIRCLE;
     pose_check_stale();
 
+    // Button A: emergency stop in every mode.
+    if (button_a_is_pressed()) {
+      circle_stop("button A");
+      mode = MODE_IDLE;
+    }
+
     if ((int)mode != active_mode) {
+      if (active_mode == MODE_GRAY_CIRCLE)
+        circle_stop("mode change");
       active_mode = mode;
       modes_reset();
       printf("[MODE] %s\n", modes_name(mode));

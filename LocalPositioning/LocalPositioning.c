@@ -2,9 +2,11 @@
 // Receives the upd packet from the machine, and sends it over CAN
 // No more processing is done here, as it is expected to be done in the Zumo
 
+#include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/udp.h"
 #include "mcp2515.h"
+#include "web_ui.h"
 #include "pico/cyw43_arch.h"
 #include "pico/stdlib.h"
 #include "vision_parcer.h"
@@ -202,8 +204,21 @@ int main(void) {
   struct udp_pcb *pcb = udp_new();
   udp_bind(pcb, IP_ADDR_ANY, TELEMETRY_PORT);
   udp_recv(pcb, on_udp_packet, NULL);
+
+  if (web_ui_init())
+    printf("Gray-circle UI: http://%s/\n",
+           ip4addr_ntoa(netif_ip4_addr(netif_default)));
+  else
+    printf("Web UI could not start\n");
+
   while (true) {
     cyw43_arch_poll();
+
+    // Status frames from the Zumo for the web UI.
+    can_frame_t rx;
+    while (mcp2515_read_message(&rx))
+      web_ui_handle_frame(&rx);
+
     if (packet_ready) {
       packet_ready = false;
       // printf("t=%.3f detected=%d markers=%d\n", latest_packet.timestamp,
