@@ -32,9 +32,17 @@
 #define SETTLE_MS 300
 #define V_SEEK 1500
 #define V_ARC 1400
-#define V_PIVOT 1000
+#define V_PIVOT 1800 // skid-steer pivots need more torque than driving straight
+#define V_PIVOT_SLOW 1300
 #define V_CAL 900
 #define V_SLOW 600
+// If the wheels barely move for STALL_MS, add BOOST_STEP to the speed
+// (up to BOOST_MAX); give up the manoeuvre after SEGMENT_TIMEOUT_MS.
+#define STALL_MS 250
+#define STALL_MIN_M 0.002f
+#define BOOST_STEP 250
+#define BOOST_MAX 2500
+#define SEGMENT_TIMEOUT_MS 8000
 #define ACCEL_STEP 120      // max speed change per tick
 #define KP_HEADING 3000.0f  // speed units per rad of heading error
 #define KP_PIVOT 20000.0f   // speed units per metre of pivot asymmetry
@@ -47,6 +55,10 @@ typedef struct {
   int32_t l0, r0;   // encoder counts at segment start
   float th_ref;     // reference heading change (rad)
   float s_prev;     // centre distance at the previous tick (m)
+  absolute_time_t start;
+  absolute_time_t stall_check;
+  float travel_prev; // |left| + |right| distance at the last stall check
+  int32_t boost;     // extra speed added while the wheels are stalled
 } segment_t;
 
 static circle_state_t st = CS_IDLE;
@@ -110,6 +122,37 @@ static void seg_begin(void) {
   encoder_get_counts(&seg.l0, &seg.r0);
   seg.th_ref = 0.0f;
   seg.s_prev = 0.0f;
+  seg.start = get_absolute_time();
+  seg.stall_check = make_timeout_time_ms(STALL_MS);
+  seg.travel_prev = 0.0f;
+  seg.boost = 0;
+}
+
+// Raises seg.boost while the wheels are not turning (tracks stuck or
+// slipping). Returns false once the segment has taken too long.
+static bool seg_watchdog(float sl, float sr) {
+  if (time_reached(seg.stall_check)) {
+    seg.stall_check = make_timeout_time_ms(STALL_MS);
+    float travel = fabsf(sl) + fabsf(sr);
+    if (travel - seg.travel_prev < STALL_MIN_M) {
+      if (seg.boost < BOOST_MAX) {
+        seg.boost += BOOST_STEP;
+        printf("[GRAY] wheels stalled, boost +%ld\n", (long)seg.boost);
+      }
+    } else if (seg.boost > 0) {
+      seg.boost -= BOOST_STEP / 2; // ease off once it moves again
+    }
+    seg.travel_prev = travel;
+  }
+  return absolute_time_diff_us(seg.start, get_absolute_time()) <
+         (int64_t)SEGMENT_TIMEOUT_MS * 1000;
+}
+
+static void abort_mission(const char *why) {
+  halt();
+  settling = false;
+  st = CS_ABORT;
+  printf("[GRAY] ABORT: %s\n", why);
 }
 
 static void seg_read(float *sl, float *sr) {
@@ -147,6 +190,11 @@ static bool step_straight(float dist, int32_t v) {
   float th = (sr - sl) / TRACK_M;
   if (dist - s < 0.05f && v > V_SLOW)
     v = V_SLOW;
+  if (!seg_watchdog(sl, sr) && dist - s > 0.02f) {
+    abort_mission("straight segment timed out");
+    return false;
+  }
+  v += seg.boost;
   float diff = KP_HEADING * (0.0f - th);
   drive(v - (int32_t)diff, v + (int32_t)diff);
   return false;
@@ -160,8 +208,21 @@ static bool step_pivot(float angle, int dir) {
   float remaining = angle - dir * th;
   if (remaining <= 0.0f)
     return true;
-  int32_t v = remaining < rad(15.0f) ? V_SLOW : V_PIVOT;
-  float c = KP_PIVOT * (sl + sr); // both wheels should travel equal and opposite
+  if (!seg_watchdog(sl, sr)) {
+    printf("[GRAY] pivot reached %.0f of %.0f deg\n", (double)deg(dir * th),
+           (double)deg(angle));
+    abort_mission("pivot timed out");
+    return false;
+  }
+  int32_t v = (remaining < rad(15.0f) ? V_PIVOT_SLOW : V_PIVOT) + seg.boost;
+  // Both wheels should travel equal and opposite; limit the correction so it
+  // never cancels the turn itself.
+  float c = KP_PIVOT * (sl + sr);
+  float c_max = 0.4f * (float)v;
+  if (c > c_max)
+    c = c_max;
+  if (c < -c_max)
+    c = -c_max;
   drive(-dir * v - (int32_t)c, dir * v - (int32_t)c);
   return false;
 }
