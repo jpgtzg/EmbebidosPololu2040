@@ -9,8 +9,7 @@
 //   SEEK      straight along the diagonal until S3 is at the target radius
 //   TURN      90 deg left in place: now tangent, counter-clockwise
 //   ARC_OUT   CCW arc from 45 deg to the far edge (90 deg - margin)
-//   PIVOT     180 deg in place
-//   ARC_BACK  CW arc all the way to the near edge (0 deg + margin)
+//   ARC_BACK  the same arc driven in reverse to the near edge (0 deg + margin)
 //   DONE
 // The terrain is only the quarter disk around the corner, so ARC_OUT +
 // ARC_BACK draw the whole quarter circle that fits inside it.

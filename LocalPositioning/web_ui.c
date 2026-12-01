@@ -61,7 +61,7 @@ static const char PAGE[] =
 "const P=(r,a)=>[r*Math.cos(a)*K,300-r*Math.sin(a)*K];"
 "function arcPath(r,a0,a1){if(a1<=a0)return '';const p=P(r,a0),q=P(r,a1);"
 "return `M${p[0]},${p[1]} A${r*K},${r*K} 0 0 0 ${q[0]},${q[1]}`}"
-"function geo(r){const rc=Math.sqrt(r*r-0.045*0.045),m=Math.asin(Math.min(0.1/rc,0.9)),"
+"function geo(r){const rc=Math.sqrt(r*r-0.045*0.045),m=Math.asin(Math.min(0.06/rc,0.9)),"
 "mx=Math.PI/2-m;return{rc,m,mx,out:Math.max(mx-Math.PI/4,0)}}"
 "function cmd(c,q=''){fetch('/cmd?c='+c+q).catch(()=>{})}"
 "function go(){const r=+$('r').value;if(!(r>=30&&r<=130)){alert('Radio entre 30 y 130 cm');return}"

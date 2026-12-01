@@ -21,7 +21,7 @@
 #define R_TARGET_MAX_M 1.30f
 #define START_R_DEFAULT_M 0.10f
 #define START_ANGLE_DEG 45.0f // the operator starts on the diagonal
-#define EDGE_MARGIN_M 0.10f   // keep the robot this far from the terrain edges
+#define EDGE_MARGIN_M 0.06f   // keep the robot this far from the terrain edges
 #define CAL_END_R_M 1.35f
 #define CAL_STEP_M 0.05f
 
@@ -37,17 +37,20 @@
 #define V_CAL 900
 #define V_SLOW 600
 // If the wheels barely move for STALL_MS, add BOOST_STEP to the speed
-// (up to BOOST_MAX); give up the manoeuvre after SEGMENT_TIMEOUT_MS.
+// (up to BOOST_MAX). A pivot gives up after PIVOT_TIMEOUT_MS; any segment
+// gives up after STALL_ABORT_CHECKS stall checks in a row at full boost.
 #define STALL_MS 250
 #define STALL_MIN_M 0.002f
 #define BOOST_STEP 250
 #define BOOST_MAX 2500
-#define SEGMENT_TIMEOUT_MS 8000
+#define PIVOT_TIMEOUT_MS 8000
+#define STALL_ABORT_CHECKS 6
 #define ACCEL_STEP 120      // max speed change per tick
 #define KP_HEADING 3000.0f  // speed units per rad of heading error
 #define KP_PIVOT 20000.0f   // speed units per metre of pivot asymmetry
-#define KG_GRAY 0.30f       // metres of arc radius per metre of gray error
+#define KG_GRAY 0.20f       // metres of arc radius per metre of gray error
 #define GRAY_CORR_MAX_M 0.10f
+#define GRAY_CORR_MAX_FRAC 0.08f // ...and at most this fraction of the radius
 #define R_FILTER_K 0.10f    // slow filter of the gray radius for the arc
 #define GRAY_LOST_MS 300
 
@@ -59,6 +62,7 @@ typedef struct {
   absolute_time_t stall_check;
   float travel_prev; // |left| + |right| distance at the last stall check
   int32_t boost;     // extra speed added while the wheels are stalled
+  int stalled_at_max; // stall checks in a row with the boost already maxed
 } segment_t;
 
 static circle_state_t st = CS_IDLE;
@@ -126,11 +130,13 @@ static void seg_begin(void) {
   seg.stall_check = make_timeout_time_ms(STALL_MS);
   seg.travel_prev = 0.0f;
   seg.boost = 0;
+  seg.stalled_at_max = 0;
 }
 
 // Raises seg.boost while the wheels are not turning (tracks stuck or
-// slipping). Returns false once the segment has taken too long.
-static bool seg_watchdog(float sl, float sr) {
+// slipping). Returns false when the segment must be given up: stuck even at
+// full boost, or longer than timeout_ms (0 = no time limit).
+static bool seg_watchdog(float sl, float sr, uint32_t timeout_ms) {
   if (time_reached(seg.stall_check)) {
     seg.stall_check = make_timeout_time_ms(STALL_MS);
     float travel = fabsf(sl) + fabsf(sr);
@@ -138,14 +144,21 @@ static bool seg_watchdog(float sl, float sr) {
       if (seg.boost < BOOST_MAX) {
         seg.boost += BOOST_STEP;
         printf("[GRAY] wheels stalled, boost +%ld\n", (long)seg.boost);
+      } else {
+        seg.stalled_at_max++;
       }
-    } else if (seg.boost > 0) {
-      seg.boost -= BOOST_STEP / 2; // ease off once it moves again
+    } else {
+      seg.stalled_at_max = 0;
+      if (seg.boost > 0)
+        seg.boost -= BOOST_STEP / 2; // ease off once it moves again
     }
     seg.travel_prev = travel;
   }
-  return absolute_time_diff_us(seg.start, get_absolute_time()) <
-         (int64_t)SEGMENT_TIMEOUT_MS * 1000;
+  if (seg.stalled_at_max >= STALL_ABORT_CHECKS)
+    return false;
+  return timeout_ms == 0 ||
+         absolute_time_diff_us(seg.start, get_absolute_time()) <
+             (int64_t)timeout_ms * 1000;
 }
 
 static void abort_mission(const char *why) {
@@ -190,8 +203,8 @@ static bool step_straight(float dist, int32_t v) {
   float th = (sr - sl) / TRACK_M;
   if (dist - s < 0.05f && v > V_SLOW)
     v = V_SLOW;
-  if (!seg_watchdog(sl, sr) && dist - s > 0.02f) {
-    abort_mission("straight segment timed out");
+  if (!seg_watchdog(sl, sr, 0)) {
+    abort_mission("wheels stuck while driving straight");
     return false;
   }
   v += seg.boost;
@@ -208,7 +221,7 @@ static bool step_pivot(float angle, int dir) {
   float remaining = angle - dir * th;
   if (remaining <= 0.0f)
     return true;
-  if (!seg_watchdog(sl, sr)) {
+  if (!seg_watchdog(sl, sr, PIVOT_TIMEOUT_MS)) {
     printf("[GRAY] pivot reached %.0f of %.0f deg\n", (double)deg(dir * th),
            (double)deg(angle));
     abort_mission("pivot timed out");
@@ -228,23 +241,30 @@ static bool step_pivot(float angle, int dir) {
 }
 
 // Arc around the corner, dir = +1 CCW (centre on the left), -1 CW.
-// The heading reference integrates ds / rc_cmd, and rc_cmd is nudged by the
-// gray radius so the row stays on the target gray level.
-static bool step_arc(float sweep, int dir) {
+// v < 0 drives the same circle in reverse (used to come back along the arc
+// without turning around). The heading reference integrates ds / rc_cmd, and
+// rc_cmd is nudged by the gray radius so the row stays on the target gray.
+static bool step_arc(float sweep, int dir, int32_t v) {
   float sl, sr;
   seg_read(&sl, &sr);
   float th = (sr - sl) / TRACK_M;
-  swept_now = dir * th;
+  swept_now = (v >= 0 ? 1 : -1) * dir * th;
   if (swept_now >= sweep)
     return true;
+  if (!seg_watchdog(sl, sr, 0)) {
+    abort_mission("wheels stuck on the arc");
+    return false;
+  }
+  v += (v >= 0 ? seg.boost : -seg.boost);
 
   float corr = 0.0f;
   if (g.valid)
     corr = -KG_GRAY * (r_filt - r_target);
-  if (corr > GRAY_CORR_MAX_M)
-    corr = GRAY_CORR_MAX_M;
-  if (corr < -GRAY_CORR_MAX_M)
-    corr = -GRAY_CORR_MAX_M;
+  float corr_max = fminf(GRAY_CORR_MAX_M, GRAY_CORR_MAX_FRAC * rc);
+  if (corr > corr_max)
+    corr = corr_max;
+  if (corr < -corr_max)
+    corr = -corr_max;
   float rc_cmd = rc + corr;
 
   float s = 0.5f * (sl + sr);
@@ -253,7 +273,7 @@ static bool step_arc(float sweep, int dir) {
 
   float k = dir * TRACK_M / (2.0f * rc_cmd);
   float diff = KP_HEADING * (seg.th_ref - th);
-  drive((int32_t)(V_ARC * (1.0f - k) - diff), (int32_t)(V_ARC * (1.0f + k) + diff));
+  drive((int32_t)(v * (1.0f - k) - diff), (int32_t)(v * (1.0f + k) + diff));
   return false;
 }
 
@@ -439,22 +459,23 @@ void circle_step(void) {
     }
     case CS_TURN:
       if (step_pivot(rad(90.0f), +1))
-        finish_segment(sweep_out > 0.0f ? CS_ARC_OUT : CS_PIVOT);
+        finish_segment(sweep_out > 0.0f ? CS_ARC_OUT : CS_ARC_BACK);
       break;
     case CS_ARC_OUT:
-      if (step_arc(sweep_out, +1)) {
+      if (step_arc(sweep_out, +1, V_ARC)) {
         swept_done += swept_now;
         swept_now = 0.0f;
         printf("[SEMI] far edge reached, %.1f deg swept\n", (double)deg(swept_done));
-        finish_segment(CS_PIVOT);
+        finish_segment(CS_ARC_BACK);
       }
       break;
-    case CS_PIVOT:
-      if (step_pivot(rad(180.0f), +1))
-        finish_segment(CS_ARC_BACK);
+    case CS_PIVOT: // no longer used: the way back is driven in reverse
+      finish_segment(CS_ARC_BACK);
       break;
     case CS_ARC_BACK:
-      if (step_arc(sweep_back, -1)) {
+      // Same circle, driven in reverse: no 180 deg turn whose error would
+      // bend the whole way back.
+      if (step_arc(sweep_back, +1, -V_ARC)) {
         swept_done += swept_now;
         swept_now = 0.0f;
         halt();
