@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgroZumo — arco de gris</title>
+<style>
+  :root {
+    --bg: #f3f2ee;
+    --panel: #fbfaf7;
+    --ink: #1d1d1b;
+    --muted: #6b6a64;
+    --line: #d9d7cf;
+    --accent: #1f5f8b;
+    --accent-ink: #ffffff;
+    --robot: #d4561c;
+    --stop: #b3261e;
+    --ok: #2e7d32;
+    --warn: #b26a00;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 15px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  .link { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--stop); }
+
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0;
+    max-width: 1120px; margin: 0 auto; min-height: calc(100vh - 53px);
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
+  .field { padding: 24px; border-right: 1px solid var(--line); }
+  @media (max-width: 860px) { .field { border-right: 0; border-bottom: 1px solid var(--line); } }
+  .field svg { display: block; width: 100%; max-width: 620px; margin: 0 auto; cursor: crosshair; }
+  .field p { max-width: 620px; margin: 10px auto 0; font-size: 13px; color: var(--muted); }
+
+  aside { display: flex; flex-direction: column; }
+  section { padding: 18px 22px; border-bottom: 1px solid var(--line); }
+  h2 {
+    margin: 0 0 12px; font-size: 11px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .08em;
+  }
+
+  .target { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+  .target input[type=number] {
+    width: 3.6em; font-family: inherit; font-size: 34px; font-weight: 600; line-height: 1;
+    font-variant-numeric: tabular-nums;
+    border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink);
+    padding: 0 0 2px; -moz-appearance: textfield;
+  }
+  .target input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  .target input:focus { outline: none; border-bottom-color: var(--accent); }
+  .target .unit { color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 14px; }
+
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button {
+    font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1; padding: 11px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  }
+  button:hover { border-color: #b9b6ab; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover { background: #184d72; }
+  button.stop {
+    width: 100%; margin-top: 8px; background: var(--stop); border-color: var(--stop);
+    color: #fff; font-weight: 600; letter-spacing: .02em;
+  }
+  button.stop:hover { background: #8f1e18; }
+
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; row-gap: 9px; column-gap: 16px; }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0; text-align: right; font-weight: 500; }
+  .swatch {
+    display: inline-block; width: 12px; height: 12px; vertical-align: -1px;
+    margin-right: 6px; border: 1px solid #00000033;
+  }
+  .bar { height: 4px; background: var(--line); margin-top: 12px; }
+  .bar div { height: 100%; width: 0; background: var(--robot); transition: width .3s; }
+
+  details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+  details .opts { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
+  details label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  details input {
+    width: 70px; font: inherit; padding: 5px 6px; border: 1px solid var(--line);
+    border-radius: 4px; background: #fff; text-align: right;
+  }
+
+  ol.log { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 190px; overflow: auto; }
+  ol.log li { display: flex; gap: 12px; padding: 3px 0; }
+  ol.log time { color: var(--muted); }
+  .msg { min-height: 18px; margin-top: 8px; font-size: 13px; color: var(--stop); }
+</style>
+</head>
+<body>
+<header>
+  <h1>AgroZumo <span>/ arco de gris</span></h1>
+  <div class="link"><span class="dot" id="linkDot"></span><span id="linkText">Conectando…</span></div>
+</header>
+
+<main>
+  <div class="field">
+    <svg id="map" viewBox="-34 -14 368 358" aria-label="Mapa de la pista">
+      <defs>
+        <radialGradient id="gray" cx="0" cy="300" r="424" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#ffffff"/>
+          <stop offset="1" stop-color="#3b3b3b"/>
+        </radialGradient>
+      </defs>
+      <rect width="300" height="300" fill="url(#gray)"/>
+      <g id="bands" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width=".8" stroke-dasharray="2 3"></g>
+      <g id="ticks" font-size="9" fill="#6b6a64"></g>
+      <path id="preview" fill="none" stroke="#1f5f8b" stroke-width="1.5" stroke-dasharray="4 4" opacity="0"/>
+      <path id="plan" fill="none" stroke="#1f5f8b" stroke-width="3" stroke-linecap="round"/>
+      <path id="done" fill="none" stroke="#d4561c" stroke-width="3.5" stroke-linecap="round"/>
+      <g id="bot" visibility="hidden">
+        <circle r="7" fill="#d4561c" stroke="#fff" stroke-width="2"/>
+      </g>
+      <rect width="300" height="300" fill="none" stroke="#9c998f"/>
+      <text x="4" y="294" font-size="9" fill="#6b6a64">esquina blanca</text>
+    </svg>
+    <p>Haz clic en el mapa para elegir el radio. Robot con el sensor central sobre la diagonal,
+      a la distancia de inicio de la esquina blanca, mirando hacia fuera.</p>
+  </div>
+
+  <aside>
+    <section>
+      <h2>Radio objetivo</h2>
+      <div class="target">
+        <input id="r" class="num" type="number" min="30" max="130" value="60" aria-label="Radio objetivo en cm">
+        <span class="unit">cm</span>
+      </div>
+      <input id="rs" type="range" min="30" max="130" value="60" aria-label="Radio objetivo">
+      <div class="row">
+        <button class="primary" id="go">Iniciar</button>
+        <button id="rand">Radio aleatorio</button>
+      </div>
+      <button class="stop" id="stop">Detener</button>
+      <div class="msg" id="msg"></div>
+    </section>
+
+    <section>
+      <h2>Robot</h2>
+      <dl class="num">
+        <dt>Estado</dt><dd id="st">—</dd>
+        <dt>Banda de gris</dt><dd><span class="swatch" id="sw"></span><span id="bd">—</span></dd>
+        <dt>Radio por gris</dt><dd id="rg">—</dd>
+        <dt>Objetivo</dt><dd id="tg">—</dd>
+        <dt>Arco recorrido</dt><dd id="arc">—</dd>
+      </dl>
+      <div class="bar"><div id="pg"></div></div>
+    </section>
+
+    <section>
+      <details>
+        <summary>Calibración y sonido</summary>
+        <div class="opts">
+          <label>Inicio del sensor central (cm)<input id="r0" class="num" type="number" min="5" max="40" value="10"></label>
+          <div class="row">
+            <button id="cal">Calibrar</button>
+            <button id="mute">Silenciar</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section style="border-bottom:0">
+      <h2>Eventos</h2>
+      <ol class="log num" id="log"></ol>
+    </section>
+  </aside>
+</main>
+
+<script>
+  // Must match ZumoFollower/circle.c
+  const STATES = ['En espera', 'Buscando radio', 'Giro 90°', 'Arco de ida', 'Giro 180°',
+                  'Arco de regreso', 'Terminado', 'Abortado', 'Calibrando'];
+  const BAND_COLORS = ['#ececec', '#c9c9c9', '#a7a7a7', '#878787', '#676767', '#484848'];
+  const SENSOR_AHEAD = 0.045, EDGE = 0.06, K = 200; // m, m, px per m
+
+  const $ = id => document.getElementById(id);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  let target = null, lastState = null, lastSeen = 0;
+
+  // ---- geometry -----------------------------------------------------------
+  const P = (r, a) => [r * Math.cos(a) * K, 300 - r * Math.sin(a) * K];
+  function arcPath(r, a0, a1) {
+    if (!(a1 > a0)) return '';
+    const p = P(r, a0), q = P(r, a1);
+    return `M${p[0].toFixed(1)},${p[1].toFixed(1)} A${r * K},${r * K} 0 0 0 ${q[0].toFixed(1)},${q[1].toFixed(1)}`;
+  }
+  function plan(r) {
+    const rc = Math.sqrt(r * r - SENSOR_AHEAD * SENSOR_AHEAD);
+    const m = Math.asin(Math.min(EDGE / rc, 0.9)), mx = Math.PI / 2 - m;
+    return { rc, m, mx, out: Math.max(mx - Math.PI / 4, 0), back: mx - m };
+  }
+
+  // band boundaries and scale ticks
+  for (let i = 1; i <= 5; i++) {
+    const r = i * 0.25;
+    const a1 = r > 1.5 ? Math.acos(1.5 / r) : 0, a2 = r > 1.5 ? Math.asin(1.5 / r) : Math.PI / 2;
+    const p = document.createElementNS(svgNS, 'path');
+    p.setAttribute('d', arcPath(r, a1, a2));
+    $('bands').appendChild(p);
+  }
+  for (let cm = 0; cm <= 150; cm += 25) {
+    const x = cm / 100 * K;
+    $('ticks').insertAdjacentHTML('beforeend',
+      `<line x1="${x}" y1="300" x2="${x}" y2="305" stroke="#9c998f"/>` +
+      `<text x="${x}" y="316" text-anchor="middle">${cm}</text>` +
+      `<line x1="-5" y1="${300 - x}" x2="0" y2="${300 - x}" stroke="#9c998f"/>` +
+      `<text x="-8" y="${303 - x}" text-anchor="end">${cm}</text>`);
+  }
+  $('ticks').insertAdjacentHTML('beforeend', '<text x="150" y="332" text-anchor="middle">cm</text>');
+
+  // ---- controls -----------------------------------------------------------
+  function clampR(v) { return Math.min(130, Math.max(30, Math.round(v))); }
+  function setR(v) {
+    v = clampR(v);
+    $('r').value = v; $('rs').value = v;
+    const g = plan(v / 100);
+    $('preview').setAttribute('d', arcPath(v / 100, g.m, g.mx));
+    $('preview').setAttribute('opacity', target === null ? '1' : '0.5');
+  }
+  $('r').addEventListener('input', e => { if (e.target.value) setR(+e.target.value); });
+  $('rs').addEventListener('input', e => setR(+e.target.value));
+  $('map').addEventListener('click', e => {
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform($('map').getScreenCTM().inverse());
+    setR(Math.hypot(pt.x, 300 - pt.y) / K * 100);
+  });
+
+  async function send(c, q = '') {
+    $('msg').textContent = '';
+    try {
+      const res = await (await fetch('/cmd?c=' + c + q)).json();
+      if (!res.ok) $('msg').textContent = 'La Pico no pudo enviar el comando por CAN.';
+      return res.ok;
+    } catch (e) {
+      $('msg').textContent = 'Sin conexión con la Pico 2 W.';
+      return false;
+    }
+  }
+  async function start(rcm) {
+    setR(rcm);
+    const r = +$('r').value, r0 = +$('r0').value;
+    if (await send(1, `&r=${r * 10}&r0=${r0 * 10}`)) {
+      target = r / 100;
+      $('tg').textContent = r + ' cm';
+      const g = plan(target);
+      $('plan').setAttribute('d', arcPath(target, g.m, g.mx));
+      $('done').setAttribute('d', '');
+      $('preview').setAttribute('opacity', '0');
+      addLog(`Objetivo ${r} cm`);
+    }
+  }
+  $('go').onclick = () => start(+$('r').value);
+  $('rand').onclick = () => start(30 + Math.random() * 100);
+  $('stop').onclick = () => send(2);
+  $('cal').onclick = () => { send(3, '&r0=' + $('r0').value * 10); addLog('Calibración pedida'); };
+  $('mute').onclick = () => send(4);
+
+  function addLog(text) {
+    const t = new Date().toLocaleTimeString('es-MX', { hour12: false });
+    $('log').insertAdjacentHTML('afterbegin', `<li><time>${t}</time><span>${text}</span></li>`);
+    while ($('log').children.length > 30) $('log').lastChild.remove();
+  }
+
+  // ---- status -------------------------------------------------------------
+  function setLink(cls, text) { $('linkDot').className = 'dot ' + cls; $('linkText').textContent = text; }
+
+  async function poll() {
+    let s;
+    try { s = await (await fetch('/status')).json(); }
+    catch (e) { setLink('bad', 'Sin conexión con la Pico'); return; }
+    if (!s.ok) { setLink('warn', 'Pico en línea · el Zumo aún no reporta'); return; }
+    if (s.age_ms > 1500) setLink('warn', `Zumo sin responder · ${(s.age_ms / 1000).toFixed(0)} s`);
+    else setLink('ok', `En línea · ${s.age_ms} ms`);
+
+    const name = STATES[s.state] ?? `Estado ${s.state}`;
+    $('st').textContent = name;
+    if (s.state !== lastState && s.age_ms < 1500) { if (lastState !== null) addLog(name); lastState = s.state; }
+
+    $('bd').textContent = s.gray ? `${s.band + 1} de 6` : 'sin lectura';
+    $('sw').style.background = s.gray ? BAND_COLORS[s.band] : 'transparent';
+    $('rg').textContent = s.gray ? (s.r_mm / 10).toFixed(1) + ' cm' : '—';
+    $('mute').textContent = s.muted ? 'Activar sonido' : 'Silenciar';
+
+    const sweptDeg = s.swept / 10;
+    $('arc').textContent = sweptDeg.toFixed(0) + '°';
+    if (target === null) return;
+    const g = plan(target), sw = sweptDeg * Math.PI / 180, total = g.out + g.back;
+    $('pg').style.width = (total > 0 ? Math.min(sw / total, 1) * 100 : 0) + '%';
+
+    let a = null, d = '';
+    if (s.state === 3) { a = Math.PI / 4 + sw; d = arcPath(target, Math.PI / 4, a); }
+    else if (s.state === 4) { a = g.mx; d = arcPath(target, Math.PI / 4, a); }
+    else if (s.state === 5 || s.state === 6) { a = g.mx - (sw - g.out); d = arcPath(target, Math.max(a, g.m), g.mx); }
+    $('done').setAttribute('d', d);
+    if (a !== null) {
+      const p = P(g.rc, a);
+      $('bot').setAttribute('transform', `translate(${p[0].toFixed(1)},${p[1].toFixed(1)})`);
+      $('bot').setAttribute('visibility', 'visible');
+    } else {
+      $('bot').setAttribute('visibility', 'hidden');
+    }
+  }
+
+  setR(60);
+  setInterval(poll, 300);
+  poll();
+</script>
+</body>
+</html>

@@ -9,84 +9,8 @@
 #define HTTP_PORT 80
 
 // ---- Page ------------------------------------------------------------------
-// Single quotes only inside, so the page fits in a plain C string.
-static const char PAGE[] =
-"<!doctype html><html lang='es'><head><meta charset='utf-8'>"
-"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-"<title>AgroZumo - circulo de gris</title><style>"
-"body{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1d2329}"
-"main{max-width:760px;margin:auto;padding:16px}h1{font-size:1.3rem;margin:.2rem 0 1rem}"
-".card{background:#fff;border-radius:10px;padding:14px 16px;margin-bottom:12px;"
-"box-shadow:0 1px 3px #0002}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}"
-"button{font-size:1rem;padding:.55rem .9rem;border:0;border-radius:8px;cursor:pointer;"
-"background:#2c5fd1;color:#fff}button.alt{background:#6b7280}button.stop{background:#c62828}"
-"input{font-size:1rem;width:5.5rem;padding:.4rem;border:1px solid #bbb;border-radius:6px}"
-"label{font-size:.9rem;color:#555}.big{font-size:1.6rem;font-weight:600}"
-".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}"
-".k{font-size:.8rem;color:#666}#sw{display:inline-block;width:22px;height:22px;"
-"border-radius:4px;border:1px solid #888;vertical-align:middle;margin-right:6px}"
-"progress{width:100%;height:14px}svg{width:100%;max-width:340px;display:block;margin:auto}"
-"</style></head><body><main><h1>AgroZumo &middot; c&iacute;rculo en escala de grises</h1>"
-"<div class='card'><div class='row'>"
-"<button onclick='rnd()'>&#127922; Radio aleatorio</button>"
-"<label>Radio objetivo <input id='r' type='number' min='30' max='130' value='60'> cm</label>"
-"<button class='alt' onclick='go()'>Ir</button></div>"
-"<div class='row' style='margin-top:10px'>"
-"<label>Inicio de S3 desde la esquina <input id='r0' type='number' min='5' max='40' value='10'> cm</label>"
-"<button class='stop' onclick='cmd(2)'>Detener</button>"
-"<button class='alt' onclick='cal()'>Calibrar</button>"
-"<button class='alt' id='mb' onclick='cmd(4)'>Silenciar</button></div>"
-"<p class='k'>Coloca al robot con S3 sobre la diagonal, a la distancia de inicio de la esquina "
-"blanca, mirando hacia afuera. Calibrar recorre la diagonal hasta 1.35 m.</p></div>"
-"<div class='card grid'>"
-"<div><div class='k'>Estado</div><div class='big' id='st'>-</div></div>"
-"<div><div class='k'>Banda de gris</div><div class='big'><span id='sw'></span><span id='bd'>-</span></div></div>"
-"<div><div class='k'>Radio por gris</div><div class='big' id='rg'>-</div></div>"
-"<div><div class='k'>Objetivo</div><div class='big' id='tg'>-</div></div></div>"
-"<div class='card'><div class='k'>Arco recorrido <span id='pd'></span></div>"
-"<progress id='pg' max='1' value='0'></progress>"
-"<svg viewBox='-8 -8 316 316'><defs><radialGradient id='g' cx='0' cy='300' r='424' "
-"gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='#fff'/>"
-"<stop offset='1' stop-color='#3a3a3a'/></radialGradient></defs>"
-"<rect width='300' height='300' fill='url(#g)' stroke='#999'/>"
-"<path id='arc' fill='none' stroke='#2c5fd1' stroke-width='3' stroke-dasharray='6 4'/>"
-"<path id='done' fill='none' stroke='#e65100' stroke-width='4'/>"
-"<circle id='bot' r='6' fill='#e65100' stroke='#fff' stroke-width='2' visibility='hidden'/>"
-"<text x='4' y='296' font-size='11'>esquina blanca</text></svg>"
-"<p class='k' id='age'></p></div></main><script>"
-"const S=['Esperando','Buscando radio','Giro 90\u00b0','Arco de ida','Giro 180\u00b0',"
-"'Arco de regreso','Terminado','Abortado','Calibrando'];"
-"const BC=['#ececec','#c8c8c8','#a6a6a6','#868686','#666','#474747'];"
-"const $=i=>document.getElementById(i),K=200;let tgt=null;"
-"const P=(r,a)=>[r*Math.cos(a)*K,300-r*Math.sin(a)*K];"
-"function arcPath(r,a0,a1){if(a1<=a0)return '';const p=P(r,a0),q=P(r,a1);"
-"return `M${p[0]},${p[1]} A${r*K},${r*K} 0 0 0 ${q[0]},${q[1]}`}"
-"function geo(r){const rc=Math.sqrt(r*r-0.045*0.045),m=Math.asin(Math.min(0.06/rc,0.9)),"
-"mx=Math.PI/2-m;return{rc,m,mx,out:Math.max(mx-Math.PI/4,0)}}"
-"function cmd(c,q=''){fetch('/cmd?c='+c+q).catch(()=>{})}"
-"function go(){const r=+$('r').value;if(!(r>=30&&r<=130)){alert('Radio entre 30 y 130 cm');return}"
-"tgt=r/100;$('tg').textContent=r+' cm';const g=geo(tgt);$('arc').setAttribute('d',arcPath(tgt,g.m,g.mx));"
-"cmd(1,'&r='+r*10+'&r0='+(+$('r0').value*10))}"
-"function rnd(){$('r').value=Math.round(30+Math.random()*100);go()}"
-"function cal(){cmd(3,'&r0='+(+$('r0').value*10))}"
-"async function poll(){try{const s=await (await fetch('/status')).json();"
-"if(!s.ok){$('age').textContent='Sin datos del Zumo todavia';return}"
-"$('st').textContent=S[s.state]||s.state;"
-"$('bd').textContent=s.gray?(s.band+1)+' de 6':'-';$('sw').style.background=s.gray?BC[s.band]:'transparent';"
-"$('rg').textContent=s.gray?(s.r_mm/10).toFixed(1)+' cm':'sin lectura';"
-"$('mb').textContent=s.muted?'Activar sonido':'Silenciar';"
-"$('age').textContent='Ultimo estado hace '+s.age_ms+' ms';"
-"if(tgt){const g=geo(tgt),sw=s.swept/10*Math.PI/180,tot=g.out+(g.mx-g.m);"
-"$('pg').value=tot>0?Math.min(sw/tot,1):0;$('pd').textContent=(s.swept/10).toFixed(0)+'\u00b0';"
-"let a=null,d='';if(s.state==3){a=Math.PI/4+sw;d=arcPath(tgt,Math.PI/4,a)}"
-"else if(s.state==4){a=g.mx;d=arcPath(tgt,Math.PI/4,a)}"
-"else if(s.state==5||s.state==6){a=g.mx-(sw-g.out);d=arcPath(tgt,Math.max(a,g.m),g.mx)}"
-"$('done').setAttribute('d',d);const b=$('bot');"
-"if(a!==null){const p=P(g.rc,a);b.setAttribute('cx',p[0]);b.setAttribute('cy',p[1]);"
-"b.setAttribute('visibility','visible')}else b.setAttribute('visibility','hidden')}"
-"}catch(e){$('age').textContent='Sin conexion con la Pico 2 W'}}"
-"setInterval(poll,300);poll();"
-"</script></body></html>";
+// web/index.html, embedded at build time by CMake as PAGE[] / PAGE_LEN.
+#include "web_page.h"
 
 // ---- Zumo status (from CAN 0x311) -----------------------------------------
 static struct {
@@ -219,7 +143,7 @@ static char *make_response(const char *type, const char *body, size_t body_len,
 static char *route(const char *path, const char *query, size_t *len) {
   char body[200];
   if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)
-    return make_response("text/html; charset=utf-8", PAGE, sizeof(PAGE) - 1, len);
+    return make_response("text/html; charset=utf-8", PAGE, PAGE_LEN, len);
 
   if (strcmp(path, "/cmd") == 0) {
     long c = query_param(query, "c", 0);

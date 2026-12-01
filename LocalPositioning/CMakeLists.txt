@@ -52,7 +52,21 @@ target_link_libraries(LocalPositioning
 # Add the standard include files to the build
 target_include_directories(LocalPositioning PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
 )
+
+# Embed web/index.html as a byte array (web_page.h) so the page can be edited
+# as a normal HTML file. Re-runs whenever index.html changes.
+set(WEB_PAGE_SRC ${CMAKE_CURRENT_LIST_DIR}/web/index.html)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${WEB_PAGE_SRC})
+file(READ ${WEB_PAGE_SRC} WEB_PAGE_HEX HEX)
+string(LENGTH "${WEB_PAGE_HEX}" WEB_PAGE_HEX_LEN)
+math(EXPR WEB_PAGE_LEN "${WEB_PAGE_HEX_LEN} / 2")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," WEB_PAGE_BYTES "${WEB_PAGE_HEX}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/web_page.h
+        "// Generated from web/index.html by CMakeLists.txt. Do not edit.\n"
+        "static const char PAGE[] = {${WEB_PAGE_BYTES}};\n"
+        "#define PAGE_LEN ${WEB_PAGE_LEN}u\n")
 
 # Add any user requested libraries
 target_link_libraries(LocalPositioning
