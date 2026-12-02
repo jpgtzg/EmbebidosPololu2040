@@ -18,7 +18,6 @@
 #define POSE_STALE_MS 500
 
 static robot_state_t state;
-static pending_pair_t pending;
 
 static absolute_time_t last_pose_rx;
 static bool stale_reported = false;
@@ -33,29 +32,21 @@ static uint32_t get_u32(const uint8_t *src) {
 }
 
 // The pose frame is enough to use a pose; the time frame (sent right after it)
-// only fills in timestamp_ms when it arrives with the same seq. A lost time
+// only fills in timestamp_ms when it arrives with the same seq, so a lost time
 // frame no longer drops the pose.
-static void commit_pose(void) {
-  state.valid = true;
-  state.seq = pending.pose_seq;
-  state.board_detected = pending.flags & FLAG_BOARD_DETECTED;
-  state.marker_found = pending.flags & FLAG_MARKER_FOUND;
-  state.x_m = (float)pending.x / 1000.0f;
-  state.y_m = (float)pending.y / 1000.0f;
-  state.angle_deg = (float)pending.angle / 10.0f;
-}
-
 void pose_handle_frame(const can_frame_t *f) {
   if (f->id == CAN_ID_POSE && f->dlc >= 8) {
-    pending.pose_seq = f->data[0];
-    pending.flags = f->data[1];
-    pending.x = get_i16(&f->data[2]);
-    pending.y = get_i16(&f->data[4]);
-    pending.angle = get_i16(&f->data[6]);
+    uint8_t flags = f->data[1];
+    state.seq = f->data[0];
+    state.board_detected = flags & FLAG_BOARD_DETECTED;
+    state.marker_found = flags & FLAG_MARKER_FOUND;
+    state.x_m = (float)get_i16(&f->data[2]) / 1000.0f;
+    state.y_m = (float)get_i16(&f->data[4]) / 1000.0f;
+    state.angle_deg = (float)get_i16(&f->data[6]) / 10.0f;
+    state.valid = true;
 
     last_pose_rx = get_absolute_time();
     stale_reported = false;
-    commit_pose();
 
     if (state.marker_found) {
       printf("RX seq=%3u  x=%.3f m  y=%.3f m  angle=%.1f deg%s\n", state.seq,

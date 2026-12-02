@@ -243,8 +243,6 @@ static void finalize(path_t *P, float finish_cm) {
   }
 }
 
-void path_build(path_t *P) { path_build_from(P, WP_START_IDX); }
-
 void path_build_from(path_t *P, int from) {
   begin(P);
   int i = from;
@@ -453,13 +451,7 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
     P->pid_i -= P->pid_i * dt / PID_I_DECAY_S;
   }
 
-  // P term: linear plus a quadratic part, so large offsets (e.g. right after a
-  // U-turn exit) are corrected harder without raising the gain near the line
-  out->pid_p = KP_CT * e_ct + KP_NL * e_ct * fabsf(e_ct);
-  if (out->pid_p > PID_P_MAX)
-    out->pid_p = PID_P_MAX;
-  if (out->pid_p < -PID_P_MAX)
-    out->pid_p = -PID_P_MAX;
+  out->pid_p = KP_CT * e_ct;
   out->pid_i = KI_CT * P->pid_i;
   out->pid_d = KD_CT * lateral_vel;
 
@@ -470,18 +462,4 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
   out->right = clamp_speed(v + k);
   out->err_deg = e_h;
   out->speed = v;
-}
-
-int path_wp_reached(const path_t *P) {
-  int n = 0;
-  for (int k = 0; k < WP_COUNT; k++)
-    if (P->wp_state[k] == 1)
-      n++;
-  return n;
-}
-
-int path_next_wp_id(const path_t *P) {
-  if (P->wp_next < P->wp_n)
-    return WAYPOINTS[P->wp_seq[P->wp_next]].id;
-  return WAYPOINTS[WP_FINAL_IDX].id;
 }

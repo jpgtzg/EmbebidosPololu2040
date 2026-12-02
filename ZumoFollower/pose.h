@@ -18,17 +18,6 @@ typedef struct {
   uint8_t seq;
 } robot_state_t;
 
-// Halves of a pose/time pair, matched by sequence number.
-typedef struct {
-  bool have_pose;
-  uint8_t pose_seq;
-  uint8_t flags;
-  int16_t x, y, angle;
-  bool have_time;
-  uint8_t time_seq;
-  uint32_t time_ms;
-} pending_pair_t;
-
 // Decode one CAN frame (pose or time); ignores other IDs.
 void pose_handle_frame(const can_frame_t *f);
 

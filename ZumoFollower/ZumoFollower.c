@@ -4,7 +4,6 @@
 #include "pico/stdlib.h"
 #include "pololu_zumo_2040_robot.h"
 #include "pose.h"
-#include <pico/time.h>
 #include <stdio.h>
 
 #define ZUMO_RGB_CLK_PIN 6

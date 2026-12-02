@@ -14,8 +14,6 @@
 #define TURN_SLOW_DEG 90.0f
 #define KH_HEAD 32.0f
 #define KP_CT 100.0f
-#define KP_NL 0.0f
-#define PID_P_MAX 1800.0f
 #define KI_CT 25.0f
 #define KD_CT 10.0f
 #define PID_I_TERM_MAX 500.0f
@@ -75,8 +73,6 @@ typedef struct {
 
 extern bool turn_use_exit_heading;
 
-void path_build(path_t *P);
-
 void path_build_from(path_t *P, int from);
 
 void path_build_line(path_t *P, float x0, float y0, float x1, float y1);
@@ -87,5 +83,3 @@ float path_start_heading_error(const path_t *P, const pose_t *pose);
 
 void path_follow(path_t *P, const pose_t *pose, float dt_s, drive_cmd_t *out);
 
-int path_wp_reached(const path_t *P);
-int path_next_wp_id(const path_t *P);
