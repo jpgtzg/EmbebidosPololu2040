@@ -4,13 +4,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define STRAIGHT_SPEED 3000
+#define STRAIGHT_SPEED 3500
+#define CURVE_SPEED 2100
+#define KAPPA_REF 0.04f
+#define BRAKE_DIST_CM 35.0f
 #define START_SPEED 800
 #define ACCEL_STEP 250
-#define TURN_SLOW_DEG 50.0f
+#define TURN_SLOW_START_DEG 45.0f
+#define TURN_SLOW_DEG 90.0f
 #define KH_HEAD 32.0f
 #define KP_CT 100.0f
-#define KI_CT 25.0f
+#define KP_NL 0.0f
+#define PID_P_MAX 1800.0f
+#define KI_CT 60.0f
 #define KD_CT 10.0f
 #define PID_I_TERM_MAX 500.0f
 #define PID_I_ACTIVE_CM 6.0f
@@ -36,6 +42,7 @@ typedef struct {
 typedef struct {
   pt_t p[PATH_MAX_POINTS];
   float hdg[PATH_MAX_POINTS];
+  float kappa[PATH_MAX_POINTS];
   int n;
   int idx;
   float finish_cm;

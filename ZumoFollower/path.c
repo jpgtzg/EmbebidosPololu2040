@@ -233,6 +233,14 @@ static void finalize(path_t *P, float finish_cm) {
     P->hdg[i] =
         atan2f(P->p[i + 1].y - P->p[i].y, P->p[i + 1].x - P->p[i].x) * R2D;
   P->hdg[P->n - 1] = P->n > 1 ? P->hdg[P->n - 2] : 0.0f;
+
+  // turning rate (rad/cm) over a short window, only used for the speed profile
+  for (int i = 0; i < P->n; i++) {
+    int j = i + 3 < P->n - 1 ? i + 3 : P->n - 1;
+    float dist = hypotf(P->p[j].x - P->p[i].x, P->p[j].y - P->p[i].y);
+    float dh = wrap180(P->hdg[j] - P->hdg[i]);
+    P->kappa[i] = dist > 1e-3f ? fabsf(dh * D2R) / dist : 0.0f;
+  }
 }
 
 void path_build(path_t *P) { path_build_from(P, WP_START_IDX); }
@@ -393,12 +401,27 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
     ti = P->n - 2;
   float e_h = wrap180(P->hdg[ti] - pose->theta_deg);
 
+  // speed profile: constant-deceleration ramp from v_max down to CURVE_SPEED,
+  // reaching CURVE_SPEED where the next curve starts (BRAKE_DIST_CM ahead at the
+  // earliest), so the slowdown is gradual instead of a sudden drop
+  float vc = CURVE_SPEED < P->v_max ? CURVE_SPEED : P->v_max;
   float v = P->v_max;
+  float walked = 0.0f;
+  for (int i = P->idx; i < P->n - 1 && walked < BRAKE_DIST_CM; i++) {
+    if (P->kappa[i] > KAPPA_REF) {
+      float r = walked / BRAKE_DIST_CM;
+      v = sqrtf(vc * vc + (P->v_max * P->v_max - vc * vc) * r);
+      break;
+    }
+    walked += hypotf(P->p[i + 1].x - P->p[i].x, P->p[i + 1].y - P->p[i].y);
+  }
 
+  // large heading errors (off the line, start of a run) still slow it down
   float ae = fabsf(e_h);
-  if (ae > TURN_SLOW_DEG)
-    ae = TURN_SLOW_DEG;
-  v *= 1.0f - 0.5f * ae / TURN_SLOW_DEG;
+  if (ae > TURN_SLOW_START_DEG) {
+    float s = (ae - TURN_SLOW_START_DEG) / (TURN_SLOW_DEG - TURN_SLOW_START_DEG);
+    v *= 1.0f - 0.5f * (s > 1.0f ? 1.0f : s);
+  }
 
   if (v > P->v_cmd + ACCEL_STEP)
     v = P->v_cmd + ACCEL_STEP;
@@ -429,7 +452,13 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
     P->pid_i -= P->pid_i * dt / PID_I_DECAY_S;
   }
 
-  out->pid_p = KP_CT * e_ct;
+  // P term: linear plus a quadratic part, so large offsets (e.g. right after a
+  // U-turn exit) are corrected harder without raising the gain near the line
+  out->pid_p = KP_CT * e_ct + KP_NL * e_ct * fabsf(e_ct);
+  if (out->pid_p > PID_P_MAX)
+    out->pid_p = PID_P_MAX;
+  if (out->pid_p < -PID_P_MAX)
+    out->pid_p = -PID_P_MAX;
   out->pid_i = KI_CT * P->pid_i;
   out->pid_d = KD_CT * lateral_vel;
 
