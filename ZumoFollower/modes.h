@@ -6,7 +6,6 @@
 
 typedef enum {
   MODE_IDLE,
-  MODE_DRIVE_50CM,
   MODE_WAYPOINTS,
   MODE_WAYPOINT_MICROPHONE,
 } follower_mode_t;

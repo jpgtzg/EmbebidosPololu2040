@@ -176,12 +176,11 @@ static void densify(path_t *P) {
       P->wp_vertex[k] = dense_of[P->wp_vertex[k]];
 }
 
-static void finalize(path_t *P, float finish_cm) {
+static void finalize(path_t *P) {
   densify(P);
 
   P->idx = 0;
   P->done = false;
-  P->finish_cm = finish_cm;
   P->v_cmd = START_SPEED;
   P->pid_i = 0.0f;
   P->last_k = 0.0f;
@@ -251,7 +250,7 @@ static void build_route(path_t *P, int from, bool reverse) {
       P->wp_seq[b] = t;
     }
   }
-  finalize(P, FINISH_RADIUS_CM);
+  finalize(P);
 
   // the robot starts on the first waypoint of a forward lap: already reached
   if (!reverse && P->wp_n > 0) {
@@ -307,13 +306,6 @@ float path_trim_to_pose(path_t *P, const pose_t *pose) {
   while (P->wp_next < P->wp_n && P->wp_state[P->wp_seq[P->wp_next]] == 1)
     P->wp_next++;
   return best_d;
-}
-
-void path_build_line(path_t *P, float x0, float y0, float x1, float y1) {
-  begin(P);
-  add(P, x0, y0);
-  add(P, x1, y1);
-  finalize(P, LINE_FINISH_CM);
 }
 
 int path_nearest_wp(const pose_t *pose, float *dist_cm) {
@@ -387,7 +379,6 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
   float side = tx * (py - a->y) - ty * (px - a->x);
   float e_ct = copysignf(hypotf(px - cur.x, py - cur.y), side);
   out->xtrack_cm = fabsf(e_ct);
-  out->xtrack_signed_cm = e_ct;
 
   out->wp_new_reached = 0;
   out->wp_new_missed = 0;
@@ -409,13 +400,10 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
 
   bool final_region = P->idx >= P->n - FINAL_REGION_PTS;
   bool past_end = P->idx == P->n - 2 && seg_t(P, P->idx, px, py) >= 1.0f;
-  if (final_region && (out->dist_end_cm < P->finish_cm || past_end))
+  if (final_region && (out->dist_end_cm < FINISH_RADIUS_CM || past_end))
     P->done = true;
   if (P->done) {
     out->left = out->right = 0;
-    out->err_deg = 0;
-    out->speed = 0;
-    out->pid_p = out->pid_i = out->pid_d = 0;
     return;
   }
 
@@ -477,15 +465,11 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
     P->pid_i -= P->pid_i * dt / PID_I_DECAY_S;
   }
 
-  out->pid_p = KP_CT * e_ct;
-  out->pid_i = KI_CT * P->pid_i;
-  out->pid_d = KD_CT * lateral_vel;
+  float pid = KP_CT * e_ct + KI_CT * P->pid_i + KD_CT * lateral_vel;
 
   // k > 0 turns left; a robot left of the line (e_ct > 0) must turn right
-  float k = KH_HEAD * e_h - (out->pid_p + out->pid_i + out->pid_d);
+  float k = KH_HEAD * e_h - pid;
   P->last_k = k;
   out->left = clamp_speed(v - k);
   out->right = clamp_speed(v + k);
-  out->err_deg = e_h;
-  out->speed = v;
 }

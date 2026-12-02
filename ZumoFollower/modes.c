@@ -8,7 +8,6 @@
 #include <math.h>
 #include <stdio.h>
 
-#define A_DISTANCE_CM 50.0f
 #define START_MAX_DIST_CM 15.0f
 #define START_MAX_HEAD_DEG 60.0f
 #define MAX_XTRACK_CM 25.0f
@@ -20,6 +19,7 @@
 #define TURN_SPEED 1200
 #define TURN_DONE_DEG 45.0f
 #define TURN_TIMEOUT_MS 6000
+#define LAP_PAUSE_MS 2000
 
 // ---- Path-following machinery shared by the path-based modes ---------------
 typedef enum { RUN_IDLE, RUN_RUNNING, RUN_DONE, RUN_ABORT } run_state_t;
@@ -27,28 +27,25 @@ typedef enum { RUN_IDLE, RUN_RUNNING, RUN_DONE, RUN_ABORT } run_state_t;
 static path_t path;
 static drive_cmd_t cmd;
 static run_state_t run_st = RUN_IDLE;
-static pose_t start_pose;
 static pose_t stop_pose;
 static absolute_time_t run_start;
 static absolute_time_t last_follow;
-static absolute_time_t next_log;
 static bool have_last_follow = false;
 static const char *idle_why = "waiting for pose";
 
-typedef enum { MIC_WAIT, MIC_TURN, MIC_RUN } mic_phase_t;
+typedef enum { MIC_WAIT, MIC_RUN, MIC_TURN, MIC_PAUSE } mic_phase_t;
 static mic_phase_t mic_phase = MIC_WAIT;
 static bool mic_reverse = false;
 static absolute_time_t turn_start;
+static absolute_time_t pause_start;
 
 static float run_time_s(void) {
   return absolute_time_diff_us(run_start, get_absolute_time()) / 1e6f;
 }
 
 static void start_run(const pose_t *pose) {
-  start_pose = *pose;
   run_start = get_absolute_time();
   have_last_follow = false;
-  next_log = get_absolute_time();
   run_st = RUN_RUNNING;
   yellow_led(true);
   printf("[START] pose=(%.1f, %.1f, %.1f) points=%d\n", (double)pose->x_cm,
@@ -81,14 +78,6 @@ static void follow_step(bool fresh, const pose_t *pose) {
 
   path_follow(&path, pose, dt, &cmd);
 
-  if (time_reached(next_log)) {
-    next_log = make_timeout_time_ms(250);
-    printf("ct=%.1f eh=%.1f v=%d P=%.0f I=%.0f D=%.0f L=%d R=%d\n",
-           (double)cmd.xtrack_signed_cm, (double)cmd.err_deg, (int)cmd.speed,
-           (double)cmd.pid_p, (double)cmd.pid_i, (double)cmd.pid_d,
-           (int)cmd.left, (int)cmd.right);
-  }
-
   for (int k = 0; k < WP_COUNT; k++) {
     if (cmd.wp_new_reached & (1u << k))
       printf("[P%d] reached at %.1f s (%.1f cm)\n", WAYPOINTS[k].id,
@@ -113,29 +102,6 @@ static void follow_step(bool fresh, const pose_t *pose) {
 // ---- Modes ---------------------------------------------------------------
 static void mode_idle_step(void) { motors_set_speeds(0, 0); }
 
-// Closed-loop straight line: A_DISTANCE_CM along +y from the pose at start.
-static void mode_drive_50cm_step(bool fresh, const pose_t *pose) {
-  if (run_st == RUN_IDLE) {
-    if (!pose_usable()) {
-      idle_why = "no camera pose";
-      return;
-    }
-    path_build_line(&path, pose->x_cm, pose->y_cm, pose->x_cm,
-                    pose->y_cm + A_DISTANCE_CM);
-    float he = path_start_heading_error(&path, pose);
-    if (fabsf(he) > START_MAX_HEAD_DEG)
-      idle_why = "bad heading (must face +y)";
-    else
-      start_run(pose);
-  }
-
-  if (run_st == RUN_RUNNING) {
-    follow_step(fresh, pose);
-    if (fresh && run_st == RUN_RUNNING)
-      printf("dif_cm=%.1f\n", (double)(pose->y_cm - start_pose.y_cm));
-  }
-}
-
 static void mode_waypoints_step(bool fresh, const pose_t *pose) {
   if (run_st == RUN_IDLE) {
     if (!pose_usable()) {
@@ -158,22 +124,40 @@ static void mode_waypoints_step(bool fresh, const pose_t *pose) {
     follow_step(fresh, pose);
 }
 
-// Runs the lap from the robot's position. A tone changes the direction while it
-// runs: tone A = forward, tone B = reverse. The robot stops, rotates in place
-// and continues the same loop the other way from where it is.
-static void build_lap(const pose_t *pose) {
+// Laps are driven continuously from the robot's position. A tone changes the
+// direction at any moment: tone A = forward, tone B = reverse. The robot stops,
+// rotates in place and carries on around the loop the other way. After each lap
+// it waits LAP_PAUSE_MS at P1 and starts the next one in the current direction.
+static float build_lap(const pose_t *pose) {
   if (mic_reverse)
     path_build_reverse(&path);
   else
     path_build_from(&path, WP_FINAL_IDX);
-  path_trim_to_pose(&path, pose);
+  return path_trim_to_pose(&path, pose);
+}
+
+// Rebuilds the lap in the current direction and rotates toward it.
+static void mic_start_turn(const pose_t *pose) {
+  motors_set_speeds(0, 0);
+  build_lap(pose);
+  turn_start = get_absolute_time();
+  mic_phase = MIC_TURN;
+}
+
+// True if a tone asked for the other direction (and the turn was started).
+static bool mic_tone_flips(const pose_t *pose) {
+  int tone = tone_peek();
+  tone_clear();
+  if (tone == 0 || !pose_usable() || (tone == 2) == mic_reverse)
+    return false;
+
+  mic_reverse = (tone == 2);
+  printf("[TURN] now going %s\n", mic_reverse ? "reverse" : "forward");
+  mic_start_turn(pose);
+  return true;
 }
 
 static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
-  // the run finished and the robot was re-armed: start a new forward lap
-  if (mic_phase == MIC_RUN && run_st == RUN_IDLE)
-    mic_phase = MIC_WAIT;
-
   if (mic_phase == MIC_WAIT) {
     motors_set_speeds(0, 0);
     tone_clear();
@@ -182,8 +166,7 @@ static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
       return;
     }
     mic_reverse = false;
-    path_build_from(&path, WP_FINAL_IDX);
-    float d = path_trim_to_pose(&path, pose);
+    float d = build_lap(pose);
     if (d > START_MAX_DIST_CM)
       idle_why = "too far from the route";
     else if (fabsf(path_start_heading_error(&path, pose)) > START_MAX_HEAD_DEG)
@@ -196,24 +179,52 @@ static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
   }
 
   if (mic_phase == MIC_RUN) {
-    int tone = tone_peek();
-    tone_clear();
-    if (tone != 0 && run_st == RUN_RUNNING && pose_usable() &&
-        (tone == 2) != mic_reverse) {
-      motors_set_speeds(0, 0);
-      mic_reverse = (tone == 2);
-      build_lap(pose);
-      turn_start = get_absolute_time();
-      printf("[TURN] now going %s\n", mic_reverse ? "reverse" : "forward");
-      mic_phase = MIC_TURN;
+    if (run_st == RUN_IDLE) { // aborted and re-armed
+      mic_phase = MIC_WAIT;
       return;
     }
+    if (run_st == RUN_RUNNING && mic_tone_flips(pose))
+      return;
     if (run_st == RUN_RUNNING)
       follow_step(fresh, pose);
+    if (run_st == RUN_DONE) {
+      pause_start = get_absolute_time();
+      mic_phase = MIC_PAUSE;
+      printf("[LAP] done, next lap in %d ms\n", LAP_PAUSE_MS);
+    }
     return;
   }
 
-  // MIC_TURN: rotate in place until the new direction is ahead, then continue
+  if (mic_phase == MIC_PAUSE) {
+    motors_set_speeds(0, 0);
+    if (run_st == RUN_IDLE) { // the robot was moved: start over
+      mic_phase = MIC_WAIT;
+      return;
+    }
+    if (mic_tone_flips(pose))
+      return;
+    if (absolute_time_diff_us(pause_start, get_absolute_time()) <
+            LAP_PAUSE_MS * 1000 ||
+        !pose_usable())
+      return;
+
+    float d = build_lap(pose);
+    if (d > START_MAX_DIST_CM) {
+      idle_why = "too far from the route";
+      run_st = RUN_IDLE;
+      mic_phase = MIC_WAIT;
+    } else if (fabsf(path_start_heading_error(&path, pose)) >
+               START_MAX_HEAD_DEG) {
+      turn_start = get_absolute_time();
+      mic_phase = MIC_TURN;
+    } else {
+      start_run(pose);
+      mic_phase = MIC_RUN;
+    }
+    return;
+  }
+
+  // MIC_TURN: rotate in place until the new direction is ahead, then run
   if (!pose_usable() || absolute_time_diff_us(turn_start, get_absolute_time()) >
                             TURN_TIMEOUT_MS * 1000) {
     stop_run(RUN_ABORT);
@@ -224,7 +235,10 @@ static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
   float he = path_start_heading_error(&path, pose);
   if (fabsf(he) < TURN_DONE_DEG) {
     motors_set_speeds(0, 0);
-    have_last_follow = false;
+    if (run_st == RUN_RUNNING)
+      have_last_follow = false;
+    else
+      start_run(pose); // the turn started from the pause after a lap
     mic_phase = MIC_RUN;
   } else if (he > 0.0f) {
     motors_set_speeds(-TURN_SPEED, TURN_SPEED); // path is to the left
@@ -238,8 +252,6 @@ const char *modes_name(follower_mode_t m) {
   switch (m) {
   case MODE_IDLE:
     return "IDLE";
-  case MODE_DRIVE_50CM:
-    return "DRIVE_50CM";
   case MODE_WAYPOINTS:
     return "WAYPOINTS";
   case MODE_WAYPOINT_MICROPHONE:
@@ -250,6 +262,7 @@ const char *modes_name(follower_mode_t m) {
 
 void modes_reset(void) {
   mic_phase = MIC_WAIT;
+  mic_reverse = false;
   tone_clear();
   run_st = RUN_IDLE;
   idle_why = "waiting for pose";
@@ -271,9 +284,6 @@ void modes_step(follower_mode_t m, bool fresh, const pose_t *pose) {
   switch (m) {
   case MODE_IDLE:
     mode_idle_step();
-    break;
-  case MODE_DRIVE_50CM:
-    mode_drive_50cm_step(fresh, pose);
     break;
   case MODE_WAYPOINTS:
     mode_waypoints_step(fresh, pose);

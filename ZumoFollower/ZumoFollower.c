@@ -14,7 +14,6 @@ int main(void) {
   stdio_init_all();
   sleep_ms(5000);
 
-  // GP3 (MOSI) is also the RGB LED data line: keep its clock (GP6) low.
   gpio_init(ZUMO_RGB_CLK_PIN);
   gpio_put(ZUMO_RGB_CLK_PIN, 0);
   gpio_set_dir(ZUMO_RGB_CLK_PIN, GPIO_OUT);

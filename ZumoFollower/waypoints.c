@@ -1,9 +1,7 @@
-// waypoints.c - Part B: waypoints read from the ceiling camera (marker id 13).
-// Values are the camera readings in the capture screenshots, converted m -> cm.
-// theta: 0 = +x, 90 = +y.
-//
-// Recorded with WaypointRecorder: each point is the mean pose over ~1 s with the
-// robot placed on the waypoint. The previous table is in git history.
+// waypoints.c - the route, in the camera frame (cm, degrees; theta 0 = +x,
+// 90 = +y). Recorded with WaypointRecorder: each point is the mean pose of the
+// robot marker over ~1 s with the robot placed on the waypoint. U-turns are
+// entry, apex (mid) and exit; 90 degree corners are entry and exit.
 #include "waypoints.h"
 
 const waypoint_t WAYPOINTS[WP_COUNT] = {

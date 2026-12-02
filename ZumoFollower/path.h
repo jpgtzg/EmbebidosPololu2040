@@ -27,7 +27,6 @@
 #define LOOKAHEAD_PTS 4
 #define FINAL_REGION_PTS 12
 #define FINISH_RADIUS_CM 6.0f
-#define LINE_FINISH_CM 2.5f
 #define WP_REACH_CM 8.0f
 #define PATH_MAX_POINTS 512
 #define ARC_STEP_DEG 10.0f
@@ -43,7 +42,6 @@ typedef struct {
   float kappa[PATH_MAX_POINTS];
   int n;
   int idx;
-  float finish_cm;
   float v_cmd;
   bool done;
 
@@ -62,12 +60,8 @@ typedef struct {
   uint32_t wp_new_reached;
   uint32_t wp_new_missed;
   int32_t left, right;
-  float err_deg;
-  float speed;
   float dist_end_cm;
   float xtrack_cm;
-  float xtrack_signed_cm;
-  float pid_p, pid_i, pid_d;
 } drive_cmd_t;
 
 void path_build_from(path_t *P, int from);
@@ -77,7 +71,6 @@ void path_build_reverse(path_t *P);
 // the point nearest to pose. Returns the distance from pose to that point.
 float path_trim_to_pose(path_t *P, const pose_t *pose);
 
-void path_build_line(path_t *P, float x0, float y0, float x1, float y1);
 
 int path_nearest_wp(const pose_t *pose, float *dist_cm);
 

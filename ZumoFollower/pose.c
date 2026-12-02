@@ -47,15 +47,6 @@ void pose_handle_frame(const can_frame_t *f) {
 
     last_pose_rx = get_absolute_time();
     stale_reported = false;
-
-    if (state.marker_found) {
-      printf("RX seq=%3u  x=%.3f m  y=%.3f m  angle=%.1f deg%s\n", state.seq,
-             state.x_m, state.y_m, state.angle_deg,
-             state.board_detected ? "" : "  (no board)");
-    } else {
-      printf("RX seq=%3u  robot marker NOT found%s\n", state.seq,
-             state.board_detected ? "" : "  (no board)");
-    }
   } else if (f->id == CAN_ID_TIME && f->dlc >= 5) {
     if (f->data[0] == state.seq)
       state.timestamp_ms = get_u32(&f->data[1]);
