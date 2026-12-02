@@ -45,7 +45,6 @@ typedef struct {
   int idx;
   float finish_cm;
   float v_cmd;
-  float v_max;
   bool done;
 
   float pid_i;

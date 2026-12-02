@@ -183,7 +183,6 @@ static void finalize(path_t *P, float finish_cm) {
   P->done = false;
   P->finish_cm = finish_cm;
   P->v_cmd = START_SPEED;
-  P->v_max = STRAIGHT_SPEED;
   P->pid_i = 0.0f;
   P->last_k = 0.0f;
 
@@ -356,7 +355,7 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
   float e_h = wrap180(P->hdg[ti] - pose->theta_deg);
 
   // speed profile: CURVE_SPEED if a curve is within BRAKE_DIST_CM ahead, up to
-  // v_max on straights
+  // STRAIGHT_SPEED on straights
   float kmax = 0.0f, walked = 0.0f;
   for (int i = P->idx; i < P->n - 1 && walked < BRAKE_DIST_CM; i++) {
     if (P->kappa[i] > kmax)
@@ -368,8 +367,8 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
     f = 0.0f;
   if (f > 1.0f)
     f = 1.0f;
-  float vc = CURVE_SPEED < P->v_max ? CURVE_SPEED : P->v_max;
-  float v = vc + (P->v_max - vc) * f;
+  float vc = CURVE_SPEED;
+  float v = vc + (STRAIGHT_SPEED - vc) * f;
 
   // large heading errors (off the line, start of a run) still slow it down
   float ae = fabsf(e_h);

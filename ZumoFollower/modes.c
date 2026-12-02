@@ -15,11 +15,6 @@
 // lost
 #define REARM_MOVE_CM 20.0f
 
-// Waypoint check mode: slow run that stops at every waypoint so you can see
-// how far the robot is from the real marker.
-#define CHECK_SPEED 1000.0f
-#define CHECK_PAUSE_MS 1500
-
 // ---- Path-following machinery shared by the path-based modes ---------------
 typedef enum { RUN_IDLE, RUN_RUNNING, RUN_DONE, RUN_ABORT } run_state_t;
 
@@ -32,10 +27,6 @@ static absolute_time_t run_start;
 static absolute_time_t last_follow;
 static absolute_time_t next_log;
 static bool have_last_follow = false;
-static bool check_mode = false;
-static bool pausing = false;
-static absolute_time_t pause_until;
-static int chk_next = 1;
 static const char *idle_why = "waiting for pose";
 
 static float run_time_s(void) {
@@ -46,8 +37,6 @@ static void start_run(const pose_t *pose) {
   start_pose = *pose;
   run_start = get_absolute_time();
   have_last_follow = false;
-  pausing = false;
-  chk_next = 1;
   next_log = get_absolute_time();
   run_st = RUN_RUNNING;
   yellow_led(true);
@@ -62,46 +51,12 @@ static void stop_run(run_state_t final_state) {
   yellow_led(false);
 }
 
-// Check mode: true (and prints the offset to the table) once the robot has
-// passed the next waypoint's vertex on the path.
-static bool check_vertex_passed(const pose_t *pose) {
-  if (chk_next >= path.wp_n)
-    return false;
-  int k = path.wp_seq[chk_next];
-  if (path.idx < path.wp_vertex[k])
-    return false;
-  const waypoint_t *w = &WAYPOINTS[k];
-  float dx = pose->x_cm - w->x_cm, dy = pose->y_cm - w->y_cm;
-  float dth = pose->theta_deg - w->theta_deg;
-  while (dth > 180.0f)
-    dth -= 360.0f;
-  while (dth <= -180.0f)
-    dth += 360.0f;
-  printf("[CHECK P%d] robot=(%.1f, %.1f, %.1f) table=(%.1f, %.1f, %.1f) "
-         "off=(dx %.1f, dy %.1f, dist %.1f cm, dth %.1f deg)\n",
-         w->id, (double)pose->x_cm, (double)pose->y_cm,
-         (double)pose->theta_deg, (double)w->x_cm, (double)w->y_cm,
-         (double)w->theta_deg, (double)dx, (double)dy,
-         (double)hypotf(dx, dy), (double)dth);
-  chk_next++;
-  return true;
-}
-
 // One control step while RUNNING. Call every loop; it only computes a new
 // command when a fresh pose arrived, and stops the motors if the pose is lost.
 static void follow_step(bool fresh, const pose_t *pose) {
   if (!pose_usable()) {
     motors_set_speeds(0, 0);
     return;
-  }
-  if (pausing) {
-    if (!time_reached(pause_until)) {
-      motors_set_speeds(0, 0);
-      return;
-    }
-    pausing = false;
-    have_last_follow = false;
-    path.v_cmd = START_SPEED;
   }
   if (!fresh)
     return;
@@ -139,10 +94,6 @@ static void follow_step(bool fresh, const pose_t *pose) {
   } else if (cmd.xtrack_cm > MAX_XTRACK_CM) {
     stop_run(RUN_ABORT);
     printf("[STOP] off the route (%.1f cm)\n", (double)cmd.xtrack_cm);
-  } else if (check_mode && check_vertex_passed(pose)) {
-    motors_set_speeds(0, 0);
-    pausing = true;
-    pause_until = make_timeout_time_ms(CHECK_PAUSE_MS);
   } else {
     motors_set_speeds(cmd.left, cmd.right);
   }
@@ -153,7 +104,6 @@ static void mode_idle_step(void) { motors_set_speeds(0, 0); }
 
 // Closed-loop straight line: A_DISTANCE_CM along +y from the pose at start.
 static void mode_drive_50cm_step(bool fresh, const pose_t *pose) {
-  check_mode = false;
   if (run_st == RUN_IDLE) {
     if (!pose_usable()) {
       idle_why = "no camera pose";
@@ -175,8 +125,7 @@ static void mode_drive_50cm_step(bool fresh, const pose_t *pose) {
   }
 }
 
-static void waypoint_run_step(bool fresh, const pose_t *pose, bool check) {
-  check_mode = check;
+static void mode_waypoints_step(bool fresh, const pose_t *pose) {
   if (run_st == RUN_IDLE) {
     if (!pose_usable()) {
       idle_why = "no camera pose";
@@ -185,8 +134,6 @@ static void waypoint_run_step(bool fresh, const pose_t *pose, bool check) {
     float d;
     int k = path_nearest_wp(pose, &d);
     path_build_from(&path, k);
-    if (check)
-      path.v_max = CHECK_SPEED;
     float he = path_start_heading_error(&path, pose);
     if (d > START_MAX_DIST_CM)
       idle_why = "too far from a waypoint";
@@ -200,14 +147,6 @@ static void waypoint_run_step(bool fresh, const pose_t *pose, bool check) {
     follow_step(fresh, pose);
 }
 
-static void mode_waypoints_step(bool fresh, const pose_t *pose) {
-  waypoint_run_step(fresh, pose, false);
-}
-
-static void mode_waypoint_check_step(bool fresh, const pose_t *pose) {
-  waypoint_run_step(fresh, pose, true);
-}
-
 // ---- Public API ------------------------------------------------------------
 const char *modes_name(follower_mode_t m) {
   switch (m) {
@@ -217,8 +156,6 @@ const char *modes_name(follower_mode_t m) {
     return "DRIVE_50CM";
   case MODE_WAYPOINTS:
     return "WAYPOINTS";
-  case MODE_WAYPOINT_CHECK:
-    return "WAYPOINT_CHECK";
   }
   return "?";
 }
@@ -250,9 +187,6 @@ void modes_step(follower_mode_t m, bool fresh, const pose_t *pose) {
     break;
   case MODE_WAYPOINTS:
     mode_waypoints_step(fresh, pose);
-    break;
-  case MODE_WAYPOINT_CHECK:
-    mode_waypoint_check_step(fresh, pose);
     break;
   }
 }
