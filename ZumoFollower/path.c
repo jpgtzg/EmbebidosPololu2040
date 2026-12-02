@@ -5,9 +5,6 @@
 #define D2R 0.01745329252f
 #define R2D 57.2957795f
 
-
-bool turn_use_exit_heading = true;
-
 static float wrap180(float a) {
   while (a > 180.0f)
     a -= 360.0f;
@@ -49,47 +46,8 @@ static void add_arc(path_t *P, float cx, float cy, float r, float a0,
   }
 }
 
-static void add_turn(path_t *P, int ei, int xi) {
-  const waypoint_t *E = &WAYPOINTS[ei], *X = &WAYPOINTS[xi];
-  add(P, E->x_cm, E->y_cm);
-  mark(P, ei);
-
-  float hx = cosf(E->theta_deg * D2R), hy = sinf(E->theta_deg * D2R);
-  float cx = X->x_cm - E->x_cm, cy = X->y_cm - E->y_cm;
-  float chord2 = cx * cx + cy * cy;
-  float chord = sqrtf(chord2);
-
-  float nx = -hy, ny = hx;
-  float nc = nx * cx + ny * cy;
-  if (chord < 6.0f || fabsf(nc) < 0.02f * chord) {
-    add(P, X->x_cm, X->y_cm);
-    mark(P, xi);
-    return;
-  }
-
-  float s = chord2 / (2.0f * nc);
-  float ox = E->x_cm + s * nx, oy = E->y_cm + s * ny;
-  float a0 = atan2f(E->y_cm - oy, E->x_cm - ox) * R2D;
-  float a1 = atan2f(X->y_cm - oy, X->x_cm - ox) * R2D;
-  float sweep = a1 - a0;
-  if (s > 0.0f) {
-    while (sweep < 0.0f)
-      sweep += 360.0f;
-    while (sweep >= 360.0f)
-      sweep -= 360.0f;
-  } else {
-    while (sweep > 0.0f)
-      sweep -= 360.0f;
-    while (sweep <= -360.0f)
-      sweep += 360.0f;
-  }
-  add_arc(P, ox, oy, fabsf(s), a0, sweep);
-  add(P, X->x_cm, X->y_cm);
-  mark(P, xi);
-}
-
 // Turn from entry E to exit X as a cubic Hermite curve that honors both
-// recorded headings (the old add_turn only used the entry heading). The tangent
+// recorded headings. The tangent
 // length is the one that makes a cubic best approximate a circular arc of the
 // turn angle, so an exact U-turn or 90 degree corner comes out as a circle.
 // Interior points of the cubic Hermite curve from waypoint E to waypoint X.
@@ -260,12 +218,10 @@ void path_build_from(path_t *P, int from) {
       bool u = w->kind == WP_U_ENTRY && nx->kind == WP_U_EXIT;
       bool c90 = w->kind == WP_C90_ENTRY && nx->kind == WP_C90_EXIT;
       if (u || c90) {
-        if (turn_use_exit_heading && c90)
+        if (c90)
           add_corner_fillet(P, i, i + 1);
-        else if (turn_use_exit_heading)
-          add_turn_hermite(P, i, i + 1);
         else
-          add_turn(P, i, i + 1);
+          add_turn_hermite(P, i, i + 1);
         i += 2;
         continue;
       }

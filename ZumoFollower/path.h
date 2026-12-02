@@ -71,8 +71,6 @@ typedef struct {
   float pid_p, pid_i, pid_d;
 } drive_cmd_t;
 
-extern bool turn_use_exit_heading;
-
 void path_build_from(path_t *P, int from);
 
 void path_build_line(path_t *P, float x0, float y0, float x1, float y1);
