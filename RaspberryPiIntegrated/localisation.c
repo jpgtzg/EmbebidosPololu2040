@@ -41,8 +41,6 @@ static void on_udp_packet(void *arg, struct udp_pcb *pcb, struct pbuf *p,
   if (p == NULL)
     return;
 
-  printf("%.*s\n", p->len, (char *)p->payload);
-
   static char json[512];
   u16_t len = pbuf_copy_partial(p, json, sizeof(json) - 1, 0);
   json[len] = '\0';

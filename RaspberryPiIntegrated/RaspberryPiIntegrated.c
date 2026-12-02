@@ -4,7 +4,6 @@
 #include "pico/stdlib.h"
 #include "task.h"
 #include "tone.h"
-#include <stdio.h>
 
 TaskHandle_t LocalisationTaskHandle;
 TaskHandle_t ToneTaskHandle;
