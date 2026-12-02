@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgroZumo — control</title>
+<style>
+  :root {
+    --bg: #f4f4ef;
+    --panel: #ffffff;
+    --ink: #1c2116;
+    --muted: #63695c;
+    --line: #dcdfd4;
+    --green: #367c2b;      /* John Deere green */
+    --green-dark: #24561c;
+    --yellow: #ffde00;     /* John Deere yellow */
+    --accent: var(--green);
+    --accent-ink: #ffffff;
+    --robot: var(--yellow);
+    --stop: #b3261e;
+    --ok: #367c2b;
+    --warn: #c58a00;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 15px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 24px; background: var(--panel);
+    border-bottom: 4px solid var(--green); box-shadow: 0 4px 0 var(--yellow);
+    margin-bottom: 4px;
+  }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand img { height: 44px; width: auto; display: block; }
+  .brand .sep { width: 1px; height: 32px; background: var(--line); }
+  header h1 { margin: 0; font-size: 17px; font-weight: 700; color: var(--green-dark); letter-spacing: .01em; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  .link { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--stop); }
+
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0;
+    max-width: 1120px; margin: 0 auto; min-height: calc(100vh - 72px);
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
+  .field { padding: 16px 24px; border-right: 1px solid var(--line); }
+  @media (max-width: 860px) { .field { border-right: 0; } aside { order: -1; } }
+  /* the field is 160 x 300 cm: fit it to the window height */
+  .field svg { display: block; width: 100%; max-width: calc((100vh - 170px) * 160 / 300); min-width: 240px; margin: 0 auto; }
+  #grayArea { cursor: crosshair; }
+  .field p { max-width: 460px; margin: 10px auto 0; font-size: 13px; color: var(--muted); }
+  .field p.pose { text-align: center; color: var(--ink); }
+
+  aside { display: flex; flex-direction: column; }
+  section { padding: 18px 22px; border-bottom: 1px solid var(--line); }
+  h2 {
+    margin: 0 0 12px; font-size: 11px; font-weight: 700; color: var(--green-dark);
+    border-left: 3px solid var(--yellow); padding-left: 8px;
+    text-transform: uppercase; letter-spacing: .08em;
+  }
+
+  .target { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+  .target input[type=number] {
+    width: 2.3em; font-family: inherit; font-size: 34px; font-weight: 600; line-height: 1;
+    font-variant-numeric: tabular-nums;
+    border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink);
+    padding: 0 0 2px; -moz-appearance: textfield;
+  }
+  .target input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  .target input:focus { outline: none; border-bottom-color: var(--accent); }
+  .target .unit { color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 14px; }
+
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button {
+    font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1; padding: 11px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  }
+  button:hover { border-color: #b9b6ab; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover { background: var(--green-dark); }
+  button.stop {
+    width: 100%; padding: 16px; font-size: 16px; background: var(--stop); border-color: var(--stop);
+    color: #fff; font-weight: 600; letter-spacing: .02em;
+  }
+  button.stop:hover { background: #8f1e18; }
+
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; row-gap: 9px; column-gap: 16px; }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0; text-align: right; font-weight: 500; }
+  .swatch {
+    display: inline-block; width: 12px; height: 12px; vertical-align: -1px;
+    margin-right: 6px; border: 1px solid #00000033;
+  }
+  .modes { display: grid; gap: 8px; }
+  .modes button { text-align: left; display: grid; gap: 4px; }
+  .modes span { font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.3; }
+  .modes button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .modes button[aria-pressed=true] span { color: var(--accent-ink); }
+  .note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  .tone { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+  .tone b { font-size: 56px; line-height: 1; min-width: 1.2em; text-align: center; color: var(--muted); }
+  .tone b.a { color: var(--green); }
+  .tone b.b { color: #c2410c; }
+  .tone span { font-size: 13px; color: var(--muted); }
+
+  details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+  details .opts { display: grid; gap: 10px; margin-top: 12px; font-size: 13px; }
+  details label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  details input {
+    width: 70px; font: inherit; padding: 5px 6px; border: 1px solid var(--line);
+    border-radius: 4px; background: #fff; text-align: right;
+  }
+
+  ol.log { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 190px; overflow: auto; }
+  ol.log li { display: flex; gap: 12px; padding: 3px 0; }
+  ol.log time { color: var(--muted); }
+  .msg { min-height: 18px; margin-top: 8px; font-size: 13px; color: var(--stop); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/logo.png" alt="John Deere">
+    <span class="sep"></span>
+    <h1>AgroZumo <span>/ control</span></h1>
+  </div>
+  <div class="link"><span class="dot" id="linkDot"></span><span id="linkText">Connecting…</span></div>
+</header>
+
+<main>
+  <div class="field">
+    <!-- viewBox in field cm; camera (x, y) is at (80 + x, 150 - y) -->
+    <svg id="map" viewBox="0 0 160 300" aria-label="Field map with the robot position">
+      <image href="/field.jpg" width="160" height="300"/>
+      <rect id="grayArea" x="20" y="150" width="120" height="120" fill="transparent"/>
+      <path id="preview" fill="none" stroke="#ffde00" stroke-width="1" stroke-dasharray="3 3" opacity="0" pointer-events="none"/>
+      <path id="plan" fill="none" stroke="#ffde00" stroke-width="1.8" stroke-linecap="round" pointer-events="none"/>
+      <!-- 10 x 10 cm robot; the tick marks its front (angle 0 = +x) -->
+      <g id="bot" visibility="hidden" pointer-events="none">
+        <rect x="-5" y="-5" width="10" height="10" fill="#ffde00" fill-opacity=".85" stroke="#b3261e" stroke-width="1.2"/>
+        <line x1="0" y1="0" x2="8" y2="0" stroke="#b3261e" stroke-width="1.6"/>
+      </g>
+    </svg>
+    <p class="pose num" id="poseText">Robot: waiting for the camera</p>
+    <p id="mapHint" hidden>Click the gray square to choose the arc radius.</p>
+  </div>
+
+  <aside>
+    <section>
+      <button class="stop" id="stop">STOP ROBOT</button>
+    </section>
+
+    <section>
+      <h2>Mode</h2>
+      <div class="modes" id="modes">
+        <button data-mode="1" aria-pressed="false"><b>Waypoints</b><span>Goes to P1, then drives the route</span></button>
+        <button data-mode="2" aria-pressed="false"><b>Waypoints + mic</b><span>Goes to P1, repeats laps; tones A / B set direction</span></button>
+        <button data-mode="3" aria-pressed="false"><b>Gray circle</b><span>Goes to the white corner and waits</span></button>
+      </div>
+      <p class="note" id="modeText">No mode sent yet.</p>
+      <div class="msg" id="msg" role="status"></div>
+    </section>
+
+    <section id="gray_panel" hidden>
+      <h2>Gray circle arc</h2>
+      <div class="target">
+        <input id="r" class="num" type="number" min="30" max="110" value="60" aria-label="Target radius in cm">
+        <span class="unit">cm radius</span>
+      </div>
+      <input id="rs" type="range" min="30" max="110" value="60" aria-label="Target radius">
+      <div class="row">
+        <button class="primary" id="go">Run arc</button>
+        <button id="rand">Run random radius</button>
+      </div>
+      <details style="margin-top:14px">
+        <summary>Calibration and sound</summary>
+        <div class="opts">
+          <div class="row">
+            <button id="cal">Calibrate</button>
+            <button id="mute">Mute</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section>
+      <h2>Tone detector</h2>
+      <div class="tone"><b id="tone">-</b><span id="toneText">—</span></div>
+      <dl class="num">
+        <dt>SNR A / B</dt><dd id="snr">—</dd>
+        <dt>Level rms / p2p</dt><dd id="level">—</dd>
+        <dt>Windows</dt><dd id="windows">—</dd>
+        <dt>Tones sent / failed</dt><dd id="toneCan">—</dd>
+        <dt>Stack free</dt><dd id="stack">—</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>CAN bus</h2>
+      <dl class="num">
+        <dt>State</dt><dd id="canState">—</dd>
+        <dt>Last acknowledged</dt><dd id="canAge">—</dd>
+        <dt>Frames sent</dt><dd id="canSent">—</dd>
+        <dt>Frames failed</dt><dd id="canFailed">—</dd>
+      </dl>
+    </section>
+
+    <section style="border-bottom:0">
+      <h2>Events</h2>
+      <ol class="log num" id="log"></ol>
+    </section>
+  </aside>
+</main>
+
+<script>
+  // Must match RaspberryPiIntegrated/zumo_cmd.h and ZumoFollower/circle.c
+  const CMD = { START: 1, CALIBRATE: 3, MUTE: 4, MODE: 5 };
+  const IDLE = 0, GRAY = 3;
+  const MODES = ['Stopped', 'Waypoints', 'Waypoints + mic', 'Gray circle'];
+  const SENSOR_AHEAD = 0.045, EDGE = 0.06; // m
+  // white corner of the gray square, in map (cm) coordinates: bottom right
+  const CORNER_X = 140, CORNER_Y = 270;
+
+  const $ = id => document.getElementById(id);
+  let mode = -1, muted = false, lastTones = null, lastCanOk = null;
+
+  // ---- geometry -----------------------------------------------------------
+  const P = (r, a) => [CORNER_X - r * 100 * Math.cos(a), CORNER_Y - r * 100 * Math.sin(a)];
+  function arcPath(r, a0, a1) {
+    if (!(a1 > a0)) return '';
+    const p = P(r, a0), q = P(r, a1);
+    return `M${p[0].toFixed(1)},${p[1].toFixed(1)} A${r * 100},${r * 100} 0 0 1 ${q[0].toFixed(1)},${q[1].toFixed(1)}`;
+  }
+  function planPath(r) {
+    const rc = Math.sqrt(r * r - SENSOR_AHEAD * SENSOR_AHEAD);
+    const m = Math.asin(Math.min(EDGE / rc, 0.9));
+    return arcPath(r, m, Math.PI / 2 - m);
+  }
+
+  // ---- controls -----------------------------------------------------------
+  function clampR(v) { return Math.min(110, Math.max(30, Math.round(v))); }
+  function setR(v) {
+    v = clampR(v);
+    $('r').value = v; $('rs').value = v;
+    $('preview').setAttribute('d', planPath(v / 100));
+    $('preview').setAttribute('opacity', '1');
+  }
+  $('r').addEventListener('input', e => { if (e.target.value) setR(+e.target.value); });
+  $('rs').addEventListener('input', e => setR(+e.target.value));
+  $('grayArea').addEventListener('click', e => {
+    if (mode !== GRAY) return;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform($('map').getScreenCTM().inverse());
+    setR(Math.hypot(pt.x - CORNER_X, pt.y - CORNER_Y));
+  });
+
+  async function send(cmd, value = 0, r0 = 0) {
+    $('msg').textContent = '';
+    try {
+      const res = await (await fetch(`/cmd?c=${cmd}&v=${value}&r0=${r0}`)).json();
+      if (!res.ok) $('msg').textContent = 'The Pico could not send the command over CAN.';
+      return res.ok;
+    } catch (e) {
+      $('msg').textContent = 'No connection to the Pico 2 W.';
+      return false;
+    }
+  }
+  // Highlights the mode and shows the gray-circle controls only in that mode.
+  function showMode(m) {
+    mode = m;
+    for (const b of $('modes').children) b.setAttribute('aria-pressed', +b.dataset.mode === m);
+    $('modeText').textContent = m < 0 ? 'No mode sent yet.'
+      : m === IDLE ? 'Stopped.' : `Last sent: ${MODES[m]}. Press it again to restart.`;
+    const gray = m === GRAY;
+    $('gray_panel').hidden = !gray;
+    $('mapHint').hidden = !gray;
+    for (const id of ['preview', 'plan']) $(id).setAttribute('visibility', gray ? 'visible' : 'hidden');
+  }
+
+  async function start(rcm) {
+    setR(rcm);
+    const r = +$('r').value;
+    if (await send(CMD.START, r * 10)) {
+      $('plan').setAttribute('d', planPath(r / 100));
+      $('preview').setAttribute('opacity', '0');
+      showMode(GRAY);
+      addLog(`Run arc, ${r} cm`);
+    }
+  }
+  $('go').onclick = () => start(+$('r').value);
+  $('rand').onclick = () => start(30 + Math.random() * 80);
+  $('stop').onclick = async () => {
+    if (!await send(CMD.MODE, IDLE)) return;
+    showMode(IDLE);
+    addLog('Stop');
+  };
+  $('cal').onclick = async () => { if (await send(CMD.CALIBRATE)) addLog('Calibration requested'); };
+  $('mute').onclick = async () => {
+    if (!await send(CMD.MUTE, muted ? 0 : 1)) return;
+    muted = !muted;
+    $('mute').textContent = muted ? 'Unmute' : 'Mute';
+  };
+  for (const b of $('modes').children) {
+    b.onclick = async () => {
+      if (!await send(CMD.MODE, +b.dataset.mode)) return;
+      showMode(+b.dataset.mode);
+      addLog(`Mode: ${MODES[b.dataset.mode]}`);
+    };
+  }
+
+  function addLog(text) {
+    const t = new Date().toLocaleTimeString('en-GB');
+    $('log').insertAdjacentHTML('afterbegin', `<li><time>${t}</time><span>${text}</span></li>`);
+    while ($('log').children.length > 30) $('log').lastChild.remove();
+  }
+
+  // ---- status -------------------------------------------------------------
+  function setLink(cls, text) { $('linkDot').className = 'dot ' + cls; $('linkText').textContent = text; }
+
+  function showCan(can) {
+    const ok = can.ok && can.age >= 0 && can.age < 1500;
+    setLink(ok ? 'ok' : 'bad', ok ? 'Pico online · CAN acknowledged' : 'Pico online · no CAN acknowledge');
+    $('canState').textContent = ok ? 'Acknowledged' : 'No acknowledge';
+    $('canAge').textContent = can.age < 0 ? 'never' : can.age < 1000 ? `${can.age} ms ago` : `${(can.age / 1000).toFixed(0)} s ago`;
+    $('canSent').textContent = can.sent;
+    $('canFailed').textContent = can.failed;
+    if (lastCanOk !== null && ok !== lastCanOk) addLog(ok ? 'CAN bus recovered' : 'CAN bus lost');
+    lastCanOk = ok;
+  }
+
+  // The camera pose; faded when it is old.
+  function showPose(p) {
+    if (!p) {
+      $('bot').setAttribute('visibility', 'hidden');
+      $('poseText').textContent = 'Robot: not seen by the camera';
+      return;
+    }
+    const old = p.age > 1000;
+    $('bot').setAttribute('transform', `translate(${80 + p.x},${150 - p.y}) rotate(${-p.angle})`);
+    $('bot').setAttribute('visibility', 'visible');
+    $('bot').setAttribute('opacity', old ? '0.4' : '1');
+    $('poseText').textContent = `Robot: x ${p.x.toFixed(1)} cm, y ${p.y.toFixed(1)} cm, ${p.angle.toFixed(0)}°`
+      + (old ? ` (${(p.age / 1000).toFixed(0)} s old)` : '');
+  }
+
+  function showTone(t) {
+    const letter = ['-', 'A', 'B'];
+    $('tone').textContent = t.calibrating ? '…' : letter[t.detected];
+    $('tone').className = t.calibrating ? '' : ['', 'a', 'b'][t.detected];
+    $('toneText').textContent = t.calibrating ? 'Calibrating the silence floor, keep quiet'
+      : 'Last sent: ' + (t.last ? `${letter[t.last]}, ${(t.age / 1000).toFixed(1)} s ago` : 'none yet');
+    $('snr').textContent = `${t.snr_a} / ${t.snr_b} dB`;
+    $('level').textContent = `${t.rms} / ${t.p2p}`;
+    $('windows').textContent = t.blocks;
+    $('toneCan').textContent = `${t.sent} / ${t.failed}`;
+    $('stack').textContent = `${t.stack} words`;
+    if (lastTones !== null && t.sent + t.failed > lastTones) addLog(`Tone ${letter[t.last]} detected`);
+    lastTones = t.sent + t.failed;
+  }
+
+  // One request at a time: the Pico has few TCP connections.
+  async function poll() {
+    try {
+      const s = await (await fetch('/status')).json();
+      showCan(s.can);
+      showTone(s.tone);
+      showPose(s.pose);
+      showMode(s.mode);
+    } catch (e) {
+      setLink('bad', 'No connection to the Pico');
+    }
+    setTimeout(poll, 300);
+  }
+
+  setR(60);
+  showMode(-1);
+  poll();
+</script>
+</body>
+</html>

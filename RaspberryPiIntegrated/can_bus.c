@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 static SemaphoreHandle_t can_mutex;
+static can_stats_t stats;
 
 static bool run_loopback_self_test(void) {
   printf("Running MCP2515 loopback self-test...\n");
@@ -63,6 +64,20 @@ void can_bus_init(void) {
 bool can_bus_send(const can_frame_t *frame) {
   xSemaphoreTake(can_mutex, portMAX_DELAY);
   bool ok = mcp2515_send_message(frame);
+  stats.last_ok = ok;
+  if (ok) {
+    stats.sent++;
+    stats.last_ack_ms = to_ms_since_boot(get_absolute_time());
+  } else {
+    stats.failed++;
+  }
   xSemaphoreGive(can_mutex);
   return ok;
+}
+
+can_stats_t can_bus_stats(void) {
+  xSemaphoreTake(can_mutex, portMAX_DELAY);
+  can_stats_t copy = stats;
+  xSemaphoreGive(can_mutex);
+  return copy;
 }

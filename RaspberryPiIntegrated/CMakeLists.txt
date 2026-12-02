@@ -38,7 +38,7 @@ include(${FREERTOS_KERNEL_PATH}/portable/ThirdParty/GCC/RP2350_ARM_NTZ/FreeRTOS_
 # Add executable. Default name is the project name, version 0.1
 
 add_executable(RaspberryPiIntegrated RaspberryPiIntegrated.c can_bus.c
-        localisation.c webserver.c tone.c mic.c goertzel.c mcp2515.c vision_parcer.c)
+        localisation.c webserver.c zumo_cmd.c tone.c mic.c goertzel.c mcp2515.c vision_parcer.c)
 
 pico_set_program_name(RaspberryPiIntegrated "RaspberryPiIntegrated")
 pico_set_program_version(RaspberryPiIntegrated "0.1")
@@ -59,6 +59,24 @@ target_link_libraries(RaspberryPiIntegrated
 # Add the standard include files to the build
 target_include_directories(RaspberryPiIntegrated PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
 )
+
+# Embed the web UI files (web/) as byte arrays in web_page.h so they can be
+# edited as normal files. CMake re-runs whenever one of them changes.
+function(embed_file SRC NAME OUT_VAR)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SRC})
+  file(READ ${SRC} HEX HEX)
+  string(LENGTH "${HEX}" HEX_LEN)
+  math(EXPR LEN "${HEX_LEN} / 2")
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," BYTES "${HEX}")
+  set(${OUT_VAR} "static const char ${NAME}[] = {${BYTES}};\n#define ${NAME}_LEN ${LEN}u\n" PARENT_SCOPE)
+endfunction()
+embed_file(${CMAKE_CURRENT_LIST_DIR}/web/index.html PAGE WEB_PAGE_C)
+embed_file(${CMAKE_CURRENT_LIST_DIR}/web/jd_logo.png LOGO WEB_LOGO_C)
+embed_file(${CMAKE_CURRENT_LIST_DIR}/web/field.jpg FIELD WEB_FIELD_C)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/web_page.h
+        "// Generated from web/ by CMakeLists.txt. Do not edit.\n"
+        "${WEB_PAGE_C}${WEB_LOGO_C}${WEB_FIELD_C}")
 
 pico_add_extra_outputs(RaspberryPiIntegrated)

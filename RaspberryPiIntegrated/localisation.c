@@ -14,12 +14,14 @@
 #include "task.h"
 #include "vision_parcer.h"
 #include "webserver.h"
+#include "zumo_cmd.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 
 #define MAX_TOKENS 128
 #define ROBOT_MARKER 13
+#define HEARTBEAT_MS 500
 
 #define FLAG_BOARD_DETECTED 0x01
 #define FLAG_MARKER_FOUND 0x02
@@ -30,6 +32,7 @@ static const uint16_t TELEMETRY_PORT = 5000;
 
 static vision_packet_t latest_packet;
 static bool packet_ready = false;
+static uint32_t latest_packet_ms;
 static jsmn_parser parser;
 
 static void on_udp_packet(void *arg, struct udp_pcb *pcb, struct pbuf *p,
@@ -61,6 +64,7 @@ static void on_udp_packet(void *arg, struct udp_pcb *pcb, struct pbuf *p,
   }
 
   latest_packet = packet;
+  latest_packet_ms = to_ms_since_boot(get_absolute_time());
   packet_ready = true;
 }
 
@@ -86,6 +90,17 @@ static const marker_t *find_robot_marker(const vision_packet_t *p) {
       return &p->markers[i];
   }
   return NULL;
+}
+
+bool localisation_robot_pose(robot_pose_t *out) {
+  const marker_t *m = find_robot_marker(&latest_packet);
+  if (!m)
+    return false;
+  out->x_m = m->x;
+  out->y_m = m->y;
+  out->angle_deg = m->angle;
+  out->age_ms = to_ms_since_boot(get_absolute_time()) - latest_packet_ms;
+  return true;
 }
 
 static void send_packet_over_can(const vision_packet_t *p) {
@@ -136,7 +151,7 @@ void localisation_task(void *pvParameters) {
              WIFI_SSID, WIFI_PASSWORD, CYW43_AUTH_WPA2_AES_PSK, 30000) != 0) {
     printf("Wi-Fi connect failed, retrying...\n");
   }
-  printf("Localisation Task (Core %u): Connected, tone page at http://%s/\n",
+  printf("Localisation Task (Core %u): Connected, web page at http://%s/\n",
          get_core_num(), ip4addr_ntoa(netif_ip4_addr(netif_default)));
 
   // Equivalent of Arduino's WiFi.noLowPowerMode(): without this, the
@@ -146,13 +161,19 @@ void localisation_task(void *pvParameters) {
   struct udp_pcb *pcb = udp_new();
   udp_bind(pcb, IP_ADDR_ANY, TELEMETRY_PORT);
   udp_recv(pcb, on_udp_packet, NULL);
-  webserver_init();
+  if (!webserver_init())
+    printf("Web page could not start\n");
 
+  absolute_time_t next_heartbeat = get_absolute_time();
   while (true) {
     cyw43_arch_poll();
     if (packet_ready) {
       packet_ready = false;
       send_packet_over_can(&latest_packet);
+    }
+    if (time_reached(next_heartbeat)) {
+      next_heartbeat = make_timeout_time_ms(HEARTBEAT_MS);
+      zumo_cmd_heartbeat();
     }
     vTaskDelay(pdMS_TO_TICKS(1));
   }
