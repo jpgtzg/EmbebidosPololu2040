@@ -401,20 +401,21 @@ void path_follow(path_t *P, const pose_t *raw_pose, float dt_s,
     ti = P->n - 2;
   float e_h = wrap180(P->hdg[ti] - pose->theta_deg);
 
-  // speed profile: constant-deceleration ramp from v_max down to CURVE_SPEED,
-  // reaching CURVE_SPEED where the next curve starts (BRAKE_DIST_CM ahead at the
-  // earliest), so the slowdown is gradual instead of a sudden drop
-  float vc = CURVE_SPEED < P->v_max ? CURVE_SPEED : P->v_max;
-  float v = P->v_max;
-  float walked = 0.0f;
+  // speed profile: CURVE_SPEED if a curve is within BRAKE_DIST_CM ahead, up to
+  // v_max on straights
+  float kmax = 0.0f, walked = 0.0f;
   for (int i = P->idx; i < P->n - 1 && walked < BRAKE_DIST_CM; i++) {
-    if (P->kappa[i] > KAPPA_REF) {
-      float r = walked / BRAKE_DIST_CM;
-      v = sqrtf(vc * vc + (P->v_max * P->v_max - vc * vc) * r);
-      break;
-    }
+    if (P->kappa[i] > kmax)
+      kmax = P->kappa[i];
     walked += hypotf(P->p[i + 1].x - P->p[i].x, P->p[i + 1].y - P->p[i].y);
   }
+  float f = 1.0f - kmax / KAPPA_REF;
+  if (f < 0.0f)
+    f = 0.0f;
+  if (f > 1.0f)
+    f = 1.0f;
+  float vc = CURVE_SPEED < P->v_max ? CURVE_SPEED : P->v_max;
+  float v = vc + (P->v_max - vc) * f;
 
   // large heading errors (off the line, start of a run) still slow it down
   float ae = fabsf(e_h);

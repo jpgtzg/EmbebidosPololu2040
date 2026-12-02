@@ -32,13 +32,10 @@ static uint32_t get_u32(const uint8_t *src) {
          ((uint32_t)src[3] << 24);
 }
 
-// as the messages come separately, this function joins them into a robot_sate_t
-// once they share the same seq
-static bool try_commit(void) {
-  if (!pending.have_pose || !pending.have_time ||
-      pending.pose_seq != pending.time_seq)
-    return false;
-
+// The pose frame is enough to use a pose; the time frame (sent right after it)
+// only fills in timestamp_ms when it arrives with the same seq. A lost time
+// frame no longer drops the pose.
+static void commit_pose(void) {
   state.valid = true;
   state.seq = pending.pose_seq;
   state.board_detected = pending.flags & FLAG_BOARD_DETECTED;
@@ -46,49 +43,31 @@ static bool try_commit(void) {
   state.x_m = (float)pending.x / 1000.0f;
   state.y_m = (float)pending.y / 1000.0f;
   state.angle_deg = (float)pending.angle / 10.0f;
-  state.timestamp_ms = pending.time_ms;
-
-  pending.have_pose = false;
-  pending.have_time = false;
-  return true;
 }
 
-// deconstructs a can frame into either of two messages following its id
-// once pending has both time and pose, try_commit joins them into a single
-// robot_state_t
 void pose_handle_frame(const can_frame_t *f) {
-  bool committed = false;
-
   if (f->id == CAN_ID_POSE && f->dlc >= 8) {
     pending.pose_seq = f->data[0];
     pending.flags = f->data[1];
     pending.x = get_i16(&f->data[2]);
     pending.y = get_i16(&f->data[4]);
     pending.angle = get_i16(&f->data[6]);
-    pending.have_pose = true;
 
     last_pose_rx = get_absolute_time();
     stale_reported = false;
-    committed = try_commit();
-  } else if (f->id == CAN_ID_TIME && f->dlc >= 5) {
-    pending.time_seq = f->data[0];
-    pending.time_ms = get_u32(&f->data[1]);
-    pending.have_time = true;
-    committed = try_commit();
-  } else {
-    return;
-  }
+    commit_pose();
 
-  if (committed) {
     if (state.marker_found) {
-      printf("RX seq=%3u t=%u ms  x=%.3f m  y=%.3f m  angle=%.1f deg%s\n",
-             state.seq, (unsigned)state.timestamp_ms, state.x_m, state.y_m,
-             state.angle_deg, state.board_detected ? "" : "  (no board)");
+      printf("RX seq=%3u  x=%.3f m  y=%.3f m  angle=%.1f deg%s\n", state.seq,
+             state.x_m, state.y_m, state.angle_deg,
+             state.board_detected ? "" : "  (no board)");
     } else {
-      printf("RX seq=%3u t=%u ms  robot marker NOT found%s\n", state.seq,
-             (unsigned)state.timestamp_ms,
+      printf("RX seq=%3u  robot marker NOT found%s\n", state.seq,
              state.board_detected ? "" : "  (no board)");
     }
+  } else if (f->id == CAN_ID_TIME && f->dlc >= 5) {
+    if (f->data[0] == state.seq)
+      state.timestamp_ms = get_u32(&f->data[1]);
   }
 }
 
