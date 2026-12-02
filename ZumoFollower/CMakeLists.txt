@@ -37,7 +37,7 @@ add_subdirectory(../zumo-2040-robot/c/pololu_zumo_2040_robot pololu_zumo_2040_ro
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(ZumoFollower ZumoFollower.c can.c pose.c modes.c mcp2515.c path.c waypoints.c)
+add_executable(ZumoFollower ZumoFollower.c can.c pose.c modes.c tone.c mcp2515.c path.c waypoints.c)
 
 pico_set_program_name(ZumoFollower "ZumoFollower")
 pico_set_program_version(ZumoFollower "0.1")

@@ -200,7 +200,11 @@ static void finalize(path_t *P, float finish_cm) {
   }
 }
 
-void path_build_from(path_t *P, int from) {
+// Builds the lap from waypoint `from` back to P1. With `reverse` the lap always
+// starts at P1 and is driven in the opposite direction: the points and the
+// waypoint bookkeeping are flipped before finalize, which then recomputes the
+// headings for travel the other way.
+static void build_route(path_t *P, int from, bool reverse) {
   begin(P);
   int i = from;
   while (i < WP_COUNT) {
@@ -230,12 +234,79 @@ void path_build_from(path_t *P, int from) {
     i++;
   }
   add(P, WAYPOINTS[WP_FINAL_IDX].x_cm, WAYPOINTS[WP_FINAL_IDX].y_cm);
+
+  if (reverse) {
+    int last = P->n - 1;
+    for (int a = 0, b = last; a < b; a++, b--) {
+      pt_t t = P->p[a];
+      P->p[a] = P->p[b];
+      P->p[b] = t;
+    }
+    for (int k = 0; k < WP_COUNT; k++)
+      if (P->wp_vertex[k] >= 0)
+        P->wp_vertex[k] = last - P->wp_vertex[k];
+    for (int a = 0, b = P->wp_n - 1; a < b; a++, b--) {
+      int t = P->wp_seq[a];
+      P->wp_seq[a] = P->wp_seq[b];
+      P->wp_seq[b] = t;
+    }
+  }
   finalize(P, FINISH_RADIUS_CM);
 
-  if (P->wp_n > 0) {
+  // the robot starts on the first waypoint of a forward lap: already reached
+  if (!reverse && P->wp_n > 0) {
     P->wp_state[P->wp_seq[0]] = 1;
     P->wp_next = 1;
   }
+}
+
+void path_build_from(path_t *P, int from) { build_route(P, from, false); }
+
+void path_build_reverse(path_t *P) { build_route(P, 0, true); }
+
+float path_trim_to_pose(path_t *P, const pose_t *pose) {
+  // the last points coincide with the start (P1): search before them only
+  int last = P->n - 1 - FINAL_REGION_PTS;
+  if (last < 0)
+    last = 0;
+  int best = 0;
+  float best_d = 1e9f;
+  for (int i = 0; i <= last; i++) {
+    float d = hypotf(P->p[i].x - pose->x_cm, P->p[i].y - pose->y_cm);
+    if (d < best_d) {
+      best_d = d;
+      best = i;
+    }
+  }
+
+  if (best > 0) {
+    int m = P->n - best;
+    memmove(P->p, &P->p[best], (size_t)m * sizeof(pt_t));
+    memmove(P->hdg, &P->hdg[best], (size_t)m * sizeof(float));
+    memmove(P->kappa, &P->kappa[best], (size_t)m * sizeof(float));
+    P->n = m;
+
+    for (int k = 0; k < WP_COUNT; k++) {
+      if (P->wp_vertex[k] >= 0) {
+        P->wp_vertex[k] -= best;
+        if (P->wp_vertex[k] < 0)
+          P->wp_vertex[k] = -1;
+      }
+    }
+    int w = 0;
+    for (int j = 0; j < P->wp_n; j++) {
+      int k = P->wp_seq[j];
+      if (P->wp_vertex[k] >= 0)
+        P->wp_seq[w++] = k;
+    }
+    P->wp_n = w;
+  }
+
+  P->idx = 0;
+  P->wp_next = 0;
+  while (P->wp_next < P->wp_n && P->wp_state[P->wp_seq[P->wp_next]] == 1)
+    P->wp_next++;
+  return best_d;
 }
 
 void path_build_line(path_t *P, float x0, float y0, float x1, float y1) {

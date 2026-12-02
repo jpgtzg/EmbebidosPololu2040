@@ -4,6 +4,7 @@
 #include "pico/stdlib.h"
 #include "pololu_zumo_2040_robot.h"
 #include "pose.h"
+#include "tone.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -14,6 +15,11 @@
 // after DONE/ABORT, re-arm if the robot is moved more than this or the pose is
 // lost
 #define REARM_MOVE_CM 20.0f
+
+// Microphone mode: a tone makes the robot stop and turn around in place
+#define TURN_SPEED 1200
+#define TURN_DONE_DEG 45.0f
+#define TURN_TIMEOUT_MS 6000
 
 // ---- Path-following machinery shared by the path-based modes ---------------
 typedef enum { RUN_IDLE, RUN_RUNNING, RUN_DONE, RUN_ABORT } run_state_t;
@@ -28,6 +34,11 @@ static absolute_time_t last_follow;
 static absolute_time_t next_log;
 static bool have_last_follow = false;
 static const char *idle_why = "waiting for pose";
+
+typedef enum { MIC_WAIT, MIC_TURN, MIC_RUN } mic_phase_t;
+static mic_phase_t mic_phase = MIC_WAIT;
+static bool mic_reverse = false;
+static absolute_time_t turn_start;
 
 static float run_time_s(void) {
   return absolute_time_diff_us(run_start, get_absolute_time()) / 1e6f;
@@ -147,6 +158,81 @@ static void mode_waypoints_step(bool fresh, const pose_t *pose) {
     follow_step(fresh, pose);
 }
 
+// Runs the lap from the robot's position. A tone changes the direction while it
+// runs: tone A = forward, tone B = reverse. The robot stops, rotates in place
+// and continues the same loop the other way from where it is.
+static void build_lap(const pose_t *pose) {
+  if (mic_reverse)
+    path_build_reverse(&path);
+  else
+    path_build_from(&path, WP_FINAL_IDX);
+  path_trim_to_pose(&path, pose);
+}
+
+static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
+  // the run finished and the robot was re-armed: start a new forward lap
+  if (mic_phase == MIC_RUN && run_st == RUN_IDLE)
+    mic_phase = MIC_WAIT;
+
+  if (mic_phase == MIC_WAIT) {
+    motors_set_speeds(0, 0);
+    tone_clear();
+    if (!pose_usable()) {
+      idle_why = "no camera pose";
+      return;
+    }
+    mic_reverse = false;
+    path_build_from(&path, WP_FINAL_IDX);
+    float d = path_trim_to_pose(&path, pose);
+    if (d > START_MAX_DIST_CM)
+      idle_why = "too far from the route";
+    else if (fabsf(path_start_heading_error(&path, pose)) > START_MAX_HEAD_DEG)
+      idle_why = "bad heading";
+    else {
+      start_run(pose);
+      mic_phase = MIC_RUN;
+    }
+    return;
+  }
+
+  if (mic_phase == MIC_RUN) {
+    int tone = tone_peek();
+    tone_clear();
+    if (tone != 0 && run_st == RUN_RUNNING && pose_usable() &&
+        (tone == 2) != mic_reverse) {
+      motors_set_speeds(0, 0);
+      mic_reverse = (tone == 2);
+      build_lap(pose);
+      turn_start = get_absolute_time();
+      printf("[TURN] now going %s\n", mic_reverse ? "reverse" : "forward");
+      mic_phase = MIC_TURN;
+      return;
+    }
+    if (run_st == RUN_RUNNING)
+      follow_step(fresh, pose);
+    return;
+  }
+
+  // MIC_TURN: rotate in place until the new direction is ahead, then continue
+  if (!pose_usable() || absolute_time_diff_us(turn_start, get_absolute_time()) >
+                            TURN_TIMEOUT_MS * 1000) {
+    stop_run(RUN_ABORT);
+    printf("[TURN] gave up\n");
+    mic_phase = MIC_RUN;
+    return;
+  }
+  float he = path_start_heading_error(&path, pose);
+  if (fabsf(he) < TURN_DONE_DEG) {
+    motors_set_speeds(0, 0);
+    have_last_follow = false;
+    mic_phase = MIC_RUN;
+  } else if (he > 0.0f) {
+    motors_set_speeds(-TURN_SPEED, TURN_SPEED); // path is to the left
+  } else {
+    motors_set_speeds(TURN_SPEED, -TURN_SPEED);
+  }
+}
+
 // ---- Public API ------------------------------------------------------------
 const char *modes_name(follower_mode_t m) {
   switch (m) {
@@ -156,11 +242,15 @@ const char *modes_name(follower_mode_t m) {
     return "DRIVE_50CM";
   case MODE_WAYPOINTS:
     return "WAYPOINTS";
+  case MODE_WAYPOINT_MICROPHONE:
+    return "WAYPOINT_MICROPHONE";
   }
   return "?";
 }
 
 void modes_reset(void) {
+  mic_phase = MIC_WAIT;
+  tone_clear();
   run_st = RUN_IDLE;
   idle_why = "waiting for pose";
   motors_set_speeds(0, 0);
@@ -187,6 +277,9 @@ void modes_step(follower_mode_t m, bool fresh, const pose_t *pose) {
     break;
   case MODE_WAYPOINTS:
     mode_waypoints_step(fresh, pose);
+    break;
+  case MODE_WAYPOINT_MICROPHONE:
+    mode_waypoint_microphone_step(fresh, pose);
     break;
   }
 }

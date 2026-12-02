@@ -8,7 +8,7 @@
 
 #define ZUMO_RGB_CLK_PIN 6
 
-static follower_mode_t mode = MODE_WAYPOINTS;
+static follower_mode_t mode = MODE_WAYPOINT_MICROPHONE;
 
 int main(void) {
   stdio_init_all();

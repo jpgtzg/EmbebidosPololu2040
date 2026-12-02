@@ -4,6 +4,7 @@
 #include "mcp2515.h"
 #include "pico/stdlib.h"
 #include "pose.h"
+#include "tone.h"
 #include <stdio.h>
 
 static bool run_loopback_self_test(void) {
@@ -70,5 +71,6 @@ void can_poll(void) {
     if (!mcp2515_read_message(&rx))
       break;
     pose_handle_frame(&rx);
+    tone_handle_frame(&rx);
   }
 }

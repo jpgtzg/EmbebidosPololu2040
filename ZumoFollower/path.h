@@ -71,6 +71,11 @@ typedef struct {
 } drive_cmd_t;
 
 void path_build_from(path_t *P, int from);
+void path_build_reverse(path_t *P);
+
+// Drops the part of a built lap that is behind the robot, so the path starts at
+// the point nearest to pose. Returns the distance from pose to that point.
+float path_trim_to_pose(path_t *P, const pose_t *pose);
 
 void path_build_line(path_t *P, float x0, float y0, float x1, float y1);
 
