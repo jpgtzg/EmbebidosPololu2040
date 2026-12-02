@@ -1,4 +1,6 @@
 #include "modes.h"
+#include "circle.h"
+#include "homing.h"
 #include "motors.h"
 #include "path.h"
 #include "pico/stdlib.h"
@@ -39,6 +41,14 @@ static bool mic_reverse = false;
 static absolute_time_t turn_start;
 static absolute_time_t pause_start;
 
+static bool homing = false; // homing_begin was called and has not finished
+
+// What the gray-circle mode does once the robot is on its start pose.
+typedef enum { GRAY_WAIT, GRAY_START_RUN, GRAY_CALIBRATE } gray_request_t;
+static gray_request_t gray_request = GRAY_WAIT;
+static bool gray_parked = false; // no more homing: waiting or running
+static float gray_r_m, gray_r0_m;
+
 static float run_time_s(void) {
   return absolute_time_diff_us(run_start, get_absolute_time()) / 1e6f;
 }
@@ -70,9 +80,8 @@ static void follow_step(bool fresh, const pose_t *pose) {
     return;
 
   absolute_time_t now = get_absolute_time();
-  float dt = have_last_follow
-                 ? absolute_time_diff_us(last_follow, now) / 1e6f
-                 : 0.05f;
+  float dt =
+      have_last_follow ? absolute_time_diff_us(last_follow, now) / 1e6f : 0.05f;
   last_follow = now;
   have_last_follow = true;
 
@@ -102,29 +111,44 @@ static void follow_step(bool fresh, const pose_t *pose) {
 // ---- Modes ---------------------------------------------------------------
 static void mode_idle_step(void) { motors_set_speeds(0, 0); }
 
+// Every driving mode first takes the robot to its start pose.
+static homing_result_t go_to_start(const pose_t *start, bool fresh,
+                                   const pose_t *pose) {
+  if (!homing) {
+    homing_begin(start);
+    homing = true;
+    yellow_led(true);
+  }
+  homing_result_t result = homing_step(fresh, pose);
+  idle_why = homing_status();
+  if (result != HOMING_BUSY) {
+    homing = false;
+    yellow_led(false);
+  }
+  return result;
+}
+
+// True once the robot is on P1; a failure waits for the re-arm.
+static bool go_to_p1(bool fresh, const pose_t *pose) {
+  const waypoint_t *w = &WAYPOINTS[WP_FINAL_IDX];
+  pose_t p1 = {w->x_cm, w->y_cm, w->theta_deg};
+  homing_result_t result = go_to_start(&p1, fresh, pose);
+  if (result == HOMING_FAILED)
+    stop_run(RUN_ABORT);
+  return result == HOMING_ARRIVED;
+}
+
 static void mode_waypoints_step(bool fresh, const pose_t *pose) {
-  if (run_st == RUN_IDLE) {
-    if (!pose_usable()) {
-      idle_why = "no camera pose";
-      return;
-    }
-    float d;
-    int k = path_nearest_wp(pose, &d);
-    path_build_from(&path, k);
-    float he = path_start_heading_error(&path, pose);
-    if (d > START_MAX_DIST_CM)
-      idle_why = "too far from a waypoint";
-    else if (fabsf(he) > START_MAX_HEAD_DEG)
-      idle_why = "bad heading";
-    else
-      start_run(pose);
+  if (run_st == RUN_IDLE && go_to_p1(fresh, pose)) {
+    path_build_from(&path, WP_FINAL_IDX);
+    start_run(pose);
   }
 
   if (run_st == RUN_RUNNING)
     follow_step(fresh, pose);
 }
 
-// Laps are driven continuously from the robot's position. A tone changes the
+// Laps are driven continuously, starting at P1. A tone changes the
 // direction at any moment: tone A = forward, tone B = reverse. The robot stops,
 // rotates in place and carries on around the loop the other way. After each lap
 // it waits LAP_PAUSE_MS at P1 and starts the next one in the current direction.
@@ -159,19 +183,10 @@ static bool mic_tone_flips(const pose_t *pose) {
 
 static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
   if (mic_phase == MIC_WAIT) {
-    motors_set_speeds(0, 0);
     tone_clear();
-    if (!pose_usable()) {
-      idle_why = "no camera pose";
-      return;
-    }
-    mic_reverse = false;
-    float d = build_lap(pose);
-    if (d > START_MAX_DIST_CM)
-      idle_why = "too far from the route";
-    else if (fabsf(path_start_heading_error(&path, pose)) > START_MAX_HEAD_DEG)
-      idle_why = "bad heading";
-    else {
+    if (run_st == RUN_IDLE && go_to_p1(fresh, pose)) {
+      mic_reverse = false;
+      build_lap(pose);
       start_run(pose);
       mic_phase = MIC_RUN;
     }
@@ -247,6 +262,31 @@ static void mode_waypoint_microphone_step(bool fresh, const pose_t *pose) {
   }
 }
 
+static void mode_gray_circle_step(bool fresh, const pose_t *pose) {
+  if (gray_parked) {
+    circle_step();
+    return;
+  }
+
+  homing_result_t result = go_to_start(&GRAY_START, fresh, pose);
+  if (result == HOMING_BUSY)
+    return;
+
+  gray_parked = true;
+  if (result == HOMING_ARRIVED && gray_request == GRAY_START_RUN)
+    circle_start(gray_r_m, gray_r0_m);
+  else if (result == HOMING_ARRIVED && gray_request == GRAY_CALIBRATE)
+    circle_calibrate(gray_r0_m);
+  gray_request = GRAY_WAIT;
+}
+
+static void gray_go(gray_request_t request) {
+  circle_stop("new request");
+  motors_set_speeds(0, 0);
+  gray_request = request;
+  gray_parked = homing = false;
+}
+
 // ---- Public API ------------------------------------------------------------
 const char *modes_name(follower_mode_t m) {
   switch (m) {
@@ -256,16 +296,43 @@ const char *modes_name(follower_mode_t m) {
     return "WAYPOINTS";
   case MODE_WAYPOINT_MICROPHONE:
     return "WAYPOINT_MICROPHONE";
+  case MODE_GRAY_CIRCLE:
+    return "GRAY_CIRCLE";
+  case MODE_COUNT:
+    break;
   }
   return "?";
 }
 
+void modes_gray_start(float r_m, float r0_m) {
+  gray_r_m = r_m;
+  gray_r0_m = r0_m;
+  gray_go(GRAY_START_RUN);
+}
+
+void modes_gray_calibrate(float r0_m) {
+  gray_r0_m = r0_m;
+  gray_go(GRAY_CALIBRATE);
+}
+
+void modes_gray_stop(void) {
+  circle_stop("user");
+  motors_set_speeds(0, 0);
+  gray_request = GRAY_WAIT;
+  gray_parked = true;
+  homing = false;
+  yellow_led(false);
+}
+
 void modes_reset(void) {
+  circle_stop("mode change");
   mic_phase = MIC_WAIT;
   mic_reverse = false;
   tone_clear();
   run_st = RUN_IDLE;
   idle_why = "waiting for pose";
+  homing = gray_parked = false;
+  gray_request = GRAY_WAIT;
   motors_set_speeds(0, 0);
   yellow_led(false);
 }
@@ -291,10 +358,22 @@ void modes_step(follower_mode_t m, bool fresh, const pose_t *pose) {
   case MODE_WAYPOINT_MICROPHONE:
     mode_waypoint_microphone_step(fresh, pose);
     break;
+  case MODE_GRAY_CIRCLE:
+    mode_gray_circle_step(fresh, pose);
+    break;
+  case MODE_COUNT:
+    break;
   }
 }
 
 void modes_print_status(follower_mode_t m) {
+  if (m == MODE_GRAY_CIRCLE) {
+    if (gray_parked)
+      circle_print_status();
+    else
+      printf("HOMING | %s\n", homing_status());
+    return;
+  }
   if (m != MODE_IDLE && run_st != RUN_RUNNING) {
     static const char *names[] = {"IDLE", "RUN", "DONE", "ABORT"};
     printf("%s %s%s\n", names[run_st], run_st == RUN_IDLE ? "| " : "",

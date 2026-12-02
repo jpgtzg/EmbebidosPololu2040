@@ -4,6 +4,10 @@
 // entry, apex (mid) and exit; 90 degree corners are entry and exit.
 #include "waypoints.h"
 
+// Position recorded from the camera; the heading is the diagonal (135), which the
+// arc geometry in circle.c assumes.
+const pose_t GRAY_START = {54.1f, -110.0f, 135.0f};
+
 const waypoint_t WAYPOINTS[WP_COUNT] = {
     // id    x        y        theta    kind
     { 1,   -37.5f,   100.9f,    95.5f, WP_U_ENTRY   },  // START / FINAL: top-left, left straight (up)

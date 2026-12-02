@@ -1,6 +1,7 @@
 // CAN bus bring-up and frame reception (MCP2515).
 
 #include "can.h"
+#include "command.h"
 #include "mcp2515.h"
 #include "pico/stdlib.h"
 #include "pose.h"
@@ -72,5 +73,6 @@ void can_poll(void) {
       break;
     pose_handle_frame(&rx);
     tone_handle_frame(&rx);
+    command_handle_frame(&rx);
   }
 }

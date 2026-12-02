@@ -24,5 +24,9 @@ typedef struct {
 #define WP_COUNT 19
 extern const waypoint_t WAYPOINTS[WP_COUNT];
 
+// Where the gray-circle run starts: on the diagonal of the white corner, facing
+// out. The route modes start at WAYPOINTS[WP_FINAL_IDX].
+extern const pose_t GRAY_START;
+
 // Route order: P1 -> P2 -> ... -> P19, then back to P1 to close the lap.
 #define WP_FINAL_IDX  0    // P1

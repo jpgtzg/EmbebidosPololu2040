@@ -72,8 +72,6 @@ void path_build_reverse(path_t *P);
 float path_trim_to_pose(path_t *P, const pose_t *pose);
 
 
-int path_nearest_wp(const pose_t *pose, float *dist_cm);
-
 float path_start_heading_error(const path_t *P, const pose_t *pose);
 
 void path_follow(path_t *P, const pose_t *pose, float dt_s, drive_cmd_t *out);

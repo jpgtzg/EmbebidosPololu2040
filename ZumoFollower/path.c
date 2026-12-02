@@ -308,22 +308,6 @@ float path_trim_to_pose(path_t *P, const pose_t *pose) {
   return best_d;
 }
 
-int path_nearest_wp(const pose_t *pose, float *dist_cm) {
-  int best = 0;
-  float bd = 1e9f;
-  for (int i = 0; i < WP_COUNT; i++) {
-    float d =
-        hypotf(WAYPOINTS[i].x_cm - pose->x_cm, WAYPOINTS[i].y_cm - pose->y_cm);
-    if (d < bd) {
-      bd = d;
-      best = i;
-    }
-  }
-  if (dist_cm)
-    *dist_cm = bd;
-  return best;
-}
-
 float path_start_heading_error(const path_t *P, const pose_t *pose) {
   if (P->n < 2)
     return 0.0f;
