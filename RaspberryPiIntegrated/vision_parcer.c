@@ -1,3 +1,5 @@
+// Written by Juan Pablo Gutierrez
+
 #include "vision_parcer.h"
 #include <stdlib.h>
 #include <string.h>

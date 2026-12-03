@@ -1,6 +1,3 @@
-// Microphone acquisition: ADC sampled at MIC_FS into two DMA buffers that chain
-// into each other, so the CPU can process one block while the other fills.
-
 #include "mic.h"
 #include "hardware/adc.h"
 #include "hardware/dma.h"

@@ -1,7 +1,3 @@
-// Tone detection: the microphone signal is filtered (FIR or IIR) around the two
-// command frequencies and measured with Goertzel, with a silence calibration and
-// a hold time so only a sustained tone counts as a command.
-
 #include "tone.h"
 #include "FreeRTOS.h"
 #include "can_bus.h"
@@ -26,14 +22,14 @@
 #define TONE_SNR_DB 10.0
 #define DOMINANCE 4.0
 #define REL_MIN 0.30
-#define HOLD_BLOCKS 4 // 4 consecutive valid windows
+#define HOLD_BLOCKS 4
 
 #define CALIB_BLOCKS ((CALIB_MS * MIC_FS) / (N * 1000))
 #define SEND_TRIES 3
 
 tone_status_t tone_status = {.calibrating = 1};
 
-static const bool use_fir = true; // false = IIR bank
+static const bool use_fir = true;
 static fir_t fir;
 static biquad_t iirA, iirB;
 
@@ -139,9 +135,9 @@ void tone_task(void *pvParameters) {
     tone_status.snr_b_db = (int)(10.0 * log10(pB / det.floor_pB + 1e-12));
 
     // 4) Decision: above the floor, dominant, unambiguous, long enough.
-    const int new_detected = detector_step(
-        &det, pA, pB, goertzel_relative(pA, filtered_energy, N),
-        goertzel_relative(pB, filtered_energy, N));
+    const int new_detected =
+        detector_step(&det, pA, pB, goertzel_relative(pA, filtered_energy, N),
+                      goertzel_relative(pB, filtered_energy, N));
 
     if (new_detected != detected) {
       detected = new_detected;

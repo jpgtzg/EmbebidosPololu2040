@@ -10,7 +10,7 @@ TaskHandle_t ToneTaskHandle;
 
 int main() {
   stdio_init_all();
-  sleep_ms(2000); // let the host enumerate the USB serial port
+  sleep_ms(2000);
 
   can_bus_init();
 
@@ -22,7 +22,7 @@ int main() {
   vTaskCoreAffinitySet(LocalisationTaskHandle, (1 << 0));
   vTaskCoreAffinitySet(ToneTaskHandle, (1 << 1));
 
-  vTaskStartScheduler(); // never returns
+  vTaskStartScheduler();
   while (true) {
   }
 }
