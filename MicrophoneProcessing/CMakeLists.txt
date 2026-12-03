@@ -35,7 +35,8 @@ pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(MicrophoneProcessing MicrophoneProcessing.c goertzel.c )
+add_executable(MicrophoneProcessing MicrophoneProcessing.c goertzel.c filters.c
+        detector.c )
 
 pico_set_program_name(MicrophoneProcessing "MicrophoneProcessing")
 pico_set_program_version(MicrophoneProcessing "0.1")
