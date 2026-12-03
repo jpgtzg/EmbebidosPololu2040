@@ -1,0 +1,83 @@
+// Decodes the robot pose received over CAN from the LocalPositioning Pico W.
+// Pipeline: vision PC -> UDP -> LocalPositioning (Pico W) -> CAN -> this Zumo.
+//
+// CAN frame layout (must match LocalPositioning.c; little-endian, standard
+// 11-bit IDs, 500 kbps):
+//   CAN_ID_POSE: [0]=seq [1]=flags [2..3]=x mm [4..5]=y mm [6..7]=angle 0.1 deg
+//   CAN_ID_TIME: [0]=seq [1..4]=epoch ms (low 32 bits) [5..7]=unused
+
+#include "pose.h"
+#include "pico/stdlib.h"
+#include <stdio.h>
+
+#define CAN_ID_POSE 0x300
+#define CAN_ID_TIME 0x301
+#define FLAG_BOARD_DETECTED 0x01
+#define FLAG_MARKER_FOUND 0x02
+
+#define POSE_STALE_MS 500
+
+static robot_state_t state;
+
+static absolute_time_t last_pose_rx;
+static bool stale_reported = false;
+
+static int16_t get_i16(const uint8_t *src) {
+  return (int16_t)((uint16_t)src[0] | ((uint16_t)src[1] << 8));
+}
+
+static uint32_t get_u32(const uint8_t *src) {
+  return (uint32_t)src[0] | ((uint32_t)src[1] << 8) | ((uint32_t)src[2] << 16) |
+         ((uint32_t)src[3] << 24);
+}
+
+// The pose frame is enough to use a pose; the time frame (sent right after it)
+// only fills in timestamp_ms when it arrives with the same seq, so a lost time
+// frame no longer drops the pose.
+void pose_handle_frame(const can_frame_t *f) {
+  if (f->id == CAN_ID_POSE && f->dlc >= 8) {
+    uint8_t flags = f->data[1];
+    state.seq = f->data[0];
+    state.board_detected = flags & FLAG_BOARD_DETECTED;
+    state.marker_found = flags & FLAG_MARKER_FOUND;
+    state.x_m = (float)get_i16(&f->data[2]) / 1000.0f;
+    state.y_m = (float)get_i16(&f->data[4]) / 1000.0f;
+    state.angle_deg = (float)get_i16(&f->data[6]) / 10.0f;
+    state.valid = true;
+
+    last_pose_rx = get_absolute_time();
+    stale_reported = false;
+  } else if (f->id == CAN_ID_TIME && f->dlc >= 5) {
+    if (f->data[0] == state.seq)
+      state.timestamp_ms = get_u32(&f->data[1]);
+  }
+}
+
+void pose_reset_timer(void) { last_pose_rx = get_absolute_time(); }
+
+void pose_check_stale(void) {
+  if (!stale_reported &&
+      absolute_time_diff_us(last_pose_rx, get_absolute_time()) >
+          POSE_STALE_MS * 1000) {
+    printf("WARNING: no pose received for %d ms\n", POSE_STALE_MS);
+    state.valid = false;
+    stale_reported = true;
+  }
+}
+
+bool pose_usable(void) { return state.valid && state.marker_found; }
+
+bool pose_is_fresh(void) {
+  static int last_seq = -1;
+  if (!pose_usable() || state.seq == last_seq)
+    return false;
+  last_seq = state.seq;
+  return true;
+}
+
+pose_t current_pose(void) {
+  pose_t p = {.x_cm = state.x_m * 100.0f,
+              .y_cm = state.y_m * 100.0f,
+              .theta_deg = state.angle_deg};
+  return p;
+}
