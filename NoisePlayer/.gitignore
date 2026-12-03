@@ -1,0 +1,3 @@
+noises/*.wav
+.venv
+__pycache__

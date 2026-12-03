@@ -1,4 +1,3 @@
-// Encodes the web page commands and sends them to the Zumo over CAN.
 
 #include "zumo_cmd.h"
 #include "FreeRTOS.h"
@@ -6,8 +5,6 @@
 #include "task.h"
 #include <stdio.h>
 
-// A command is repeated with the same seq: the Zumo has a single receive buffer
-// and can drop a frame even though it was acknowledged. It ignores the repeats.
 #define REPEATS 3
 #define REPEAT_GAP_MS 10
 #define MAX_MM 2000
@@ -42,16 +39,14 @@ bool zumo_cmd_send(int cmd, int value, int r0_mm) {
     if (can_bus_send(&f))
       ok = true;
     else if (!ok)
-      break; // nothing on the bus: do not block on more timeouts
+      break;
   }
   printf("[UI] cmd=%d value=%d r0=%d -> CAN %s\n", cmd, value, r0_mm,
          ok ? "ok" : "FAILED");
 
-  // start and calibrate switch the Zumo to gray-circle mode by themselves
   if (ok && cmd == ZUMO_CMD_SET_MODE)
     last_mode = value;
-  else if (ok &&
-           (cmd == ZUMO_CMD_GRAY_START || cmd == ZUMO_CMD_GRAY_CALIBRATE))
+  else if (ok && (cmd == ZUMO_CMD_GRAY_START || cmd == ZUMO_CMD_GRAY_CALIBRATE))
     last_mode = ZUMO_MODE_GRAY_CIRCLE;
   return ok;
 }

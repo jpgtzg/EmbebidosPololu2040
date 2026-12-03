@@ -38,7 +38,8 @@ include(${FREERTOS_KERNEL_PATH}/portable/ThirdParty/GCC/RP2350_ARM_NTZ/FreeRTOS_
 # Add executable. Default name is the project name, version 0.1
 
 add_executable(RaspberryPiIntegrated RaspberryPiIntegrated.c can_bus.c
-        localisation.c webserver.c zumo_cmd.c tone.c mic.c goertzel.c mcp2515.c vision_parcer.c)
+        localisation.c webserver.c zumo_cmd.c tone.c mic.c goertzel.c filters.c
+        detector.c mcp2515.c vision_parcer.c)
 
 pico_set_program_name(RaspberryPiIntegrated "RaspberryPiIntegrated")
 pico_set_program_version(RaspberryPiIntegrated "0.1")

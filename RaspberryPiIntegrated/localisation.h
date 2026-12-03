@@ -3,7 +3,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Robot pose as last reported by the camera (centre of the field is 0, 0).
 typedef struct {
   float x_m, y_m, angle_deg;
   uint32_t age_ms; // time since that packet arrived

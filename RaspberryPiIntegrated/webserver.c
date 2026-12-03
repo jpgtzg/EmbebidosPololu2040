@@ -15,19 +15,13 @@
 
 #define HTTP_PORT 80
 
-// The files in web/, embedded at build time by CMake as PAGE[] / PAGE_LEN,
-// LOGO[] / LOGO_LEN and FIELD[] / FIELD_LEN.
 #include "web_page.h"
 
-// ---- HTTP ------------------------------------------------------------------
-#define BODY_MAX 512 // largest generated (not embedded) response body
-
-// A response is a header followed by a body. Embedded files are sent straight
-// from flash; generated bodies are kept in the connection until sent.
+#define BODY_MAX 512
 typedef struct {
   char head[160];
   char json[BODY_MAX];
-  const char *body; // NULL until a request was routed
+  const char *body;
   size_t head_len, body_len, off;
 } http_conn_t;
 
@@ -44,7 +38,6 @@ static long query_param(const char *query, const char *key, long dflt) {
   return dflt;
 }
 
-// Returns ERR_ABRT if the pcb had to be aborted (callbacks must return it).
 static err_t conn_close(struct tcp_pcb *pcb, http_conn_t *c) {
   tcp_arg(pcb, NULL);
   tcp_recv(pcb, NULL);
@@ -58,8 +51,6 @@ static err_t conn_close(struct tcp_pcb *pcb, http_conn_t *c) {
   return ERR_OK;
 }
 
-// Queue as much of the response as the send buffer accepts; the rest goes out
-// from on_sent. Returns ERR_ABRT if the pcb was aborted.
 static err_t send_more(struct tcp_pcb *pcb, http_conn_t *c) {
   size_t total = c->head_len + c->body_len;
   while (c->off < total) {
@@ -80,7 +71,7 @@ static err_t send_more(struct tcp_pcb *pcb, http_conn_t *c) {
     c->off += n;
   }
   tcp_output(pcb);
-  if (c->off >= total) // lwIP still delivers the queued data before the FIN
+  if (c->off >= total)
     return conn_close(pcb, c);
   return ERR_OK;
 }
@@ -111,7 +102,6 @@ static void respond_json(http_conn_t *c, int len) {
   respond(c, "200 OK", "application/json", c->json, (size_t)len);
 }
 
-// "null" while the camera has not seen the robot.
 static void format_pose(char *out, size_t size) {
   robot_pose_t p;
   if (!localisation_robot_pose(&p)) {
@@ -167,7 +157,8 @@ static void route(http_conn_t *c, const char *path, const char *query) {
   }
 }
 
-static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) {
+static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
+                     err_t err) {
   http_conn_t *c = arg;
   if (p == NULL) // peer closed
     return conn_close(pcb, c);
@@ -176,7 +167,7 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
     return err;
   }
   tcp_recved(pcb, p->tot_len);
-  if (c->body) { // response already under way: ignore extra request bytes
+  if (c->body) {
     pbuf_free(p);
     return ERR_OK;
   }
@@ -186,7 +177,6 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
   req[n] = '\0';
   pbuf_free(p);
 
-  // "GET /path?query HTTP/1.1"
   if (strncmp(req, "GET ", 4) != 0)
     return conn_close(pcb, c);
   char *path = req + 4;
