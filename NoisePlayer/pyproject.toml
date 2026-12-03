@@ -1,0 +1,10 @@
+[project]
+name = "noiseplayer"
+version = "0.1.0"
+description = "Plays the command tones and the test noises"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.5.5",
+    "sounddevice>=0.5",
+]
